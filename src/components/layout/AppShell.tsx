@@ -1,16 +1,18 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Briefcase,
   Bus,
   CalendarDays,
   ChevronRight,
   Compass,
+  Download,
   LayoutDashboard,
   Menu,
   PanelLeftClose,
   PanelLeftOpen,
   Plus,
   Search,
+  Upload,
   Users,
   Wallet,
   X,
@@ -20,8 +22,9 @@ import {
   defaultExcursionService,
   ExcursionOverviewItem,
 } from '../../services/excursionService';
+import { defaultDatabase } from '../../repositories/localStorageDb';
 import { formatDateBR } from '../../domain/dates';
-import { ExcursionStatusLabel } from '../ui/Feedback';
+import { ExcursionStatusLabel, useToast } from '../ui/Feedback';
 
 export interface BreadcrumbItem {
   label: string;
@@ -38,6 +41,7 @@ interface AppShellProps {
   };
   refreshToken?: number;
   onSearchSelectExcursion?: (excursionId: string) => void;
+  onDataChanged?: () => void;
   onNavigate: (route: AppRoute) => void;
   children: React.ReactNode;
 }
@@ -98,9 +102,12 @@ export const AppShell: React.FC<AppShellProps> = ({
   primaryAction,
   refreshToken = 0,
   onSearchSelectExcursion,
+  onDataChanged,
   onNavigate,
   children,
 }) => {
+  const { showToast } = useToast();
+  const backupFileInputRef = useRef<HTMLInputElement | null>(null);
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [logoFailed, setLogoFailed] = useState(false);
@@ -153,6 +160,9 @@ export const AppShell: React.FC<AppShellProps> = ({
       .then((list) => {
         if (active) setSearchItems(list);
       })
+      .catch(() => {
+        if (active) setSearchItems([]);
+      })
       .finally(() => {
         if (active) setSearchLoading(false);
       });
@@ -160,6 +170,50 @@ export const AppShell: React.FC<AppShellProps> = ({
       active = false;
     };
   }, [searchOpen, refreshToken]);
+
+  const handleExportBackup = () => {
+    try {
+      const json = defaultDatabase.exportBackupJson();
+      const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `odyssey-tur-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      showToast('success', 'Backup exportado', 'Arquivo .json gerado para este navegador.');
+    } catch (err) {
+      showToast(
+        'error',
+        'Falha ao exportar backup',
+        err instanceof Error ? err.message : 'Verifique os dados armazenados.'
+      );
+    }
+  };
+
+  const handleImportBackupFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const restored = defaultDatabase.importBackupJson(text);
+      onDataChanged?.();
+      showToast(
+        'success',
+        'Backup restaurado',
+        `${restored.excursions.length} excursão(ões) e ${restored.clients.length} cliente(s) importados.`
+      );
+    } catch (err) {
+      showToast(
+        'error',
+        'Backup inválido',
+        err instanceof Error ? err.message : 'Não foi possível importar o arquivo.'
+      );
+    }
+  };
 
   const filteredSearch = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -271,9 +325,39 @@ export const AppShell: React.FC<AppShellProps> = ({
             <Compass className="w-4 h-4" />
             <div>
               <span className="font-medium text-slate-200 block">Odyssey Tur</span>
-              <small>Operação de Excursões</small>
+              <small>Dados locais neste navegador</small>
             </div>
           </div>
+
+          {!collapsed && (
+            <div className="mt-2.5 flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={handleExportBackup}
+                className="flex-1 inline-flex items-center justify-center gap-1.5 h-7 px-2 rounded-md border border-white/10 bg-white/[0.04] text-[11px] font-medium text-slate-300 hover:text-white hover:bg-white/[0.08] transition-colors"
+                title="Baixar cópia de segurança em JSON"
+              >
+                <Download className="w-3 h-3 text-sky-400" />
+                Backup
+              </button>
+              <button
+                type="button"
+                onClick={() => backupFileInputRef.current?.click()}
+                className="flex-1 inline-flex items-center justify-center gap-1.5 h-7 px-2 rounded-md border border-white/10 bg-white/[0.04] text-[11px] font-medium text-slate-300 hover:text-white hover:bg-white/[0.08] transition-colors"
+                title="Restaurar dados a partir de arquivo JSON"
+              >
+                <Upload className="w-3 h-3 text-emerald-400" />
+                Restaurar
+              </button>
+              <input
+                ref={backupFileInputRef}
+                type="file"
+                accept=".json,application/json"
+                onChange={handleImportBackupFile}
+                className="hidden"
+              />
+            </div>
+          )}
 
           <button
             type="button"

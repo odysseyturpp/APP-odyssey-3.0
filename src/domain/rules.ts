@@ -443,6 +443,13 @@ export function validatePaymentTransaction(params: {
         error: 'Não é permitido registrar novo recebimento em reserva cancelada.',
       };
     }
+    if (summary.reservation.status === 'lista_espera') {
+      return {
+        valid: false,
+        error:
+          'Reserva em lista de espera não pode receber pagamento. Altere a situação para pendente ou confirmada antes de registrar recebimento.',
+      };
+    }
     if (!summary.participant.isPaying || summary.contractedCents === 0) {
       return {
         valid: false,

@@ -14,7 +14,7 @@ import {
   IReservationRepository,
   RepositoryContainer,
 } from './interfaces';
-import { LocalStorageDatabase } from './localStorageDb';
+import { defaultDatabase, LocalStorageDatabase } from './localStorageDb';
 
 function upsertById<T extends { id: string }>(items: T[], item: T): T[] {
   const index = items.findIndex((existing) => existing.id === item.id);
@@ -27,7 +27,7 @@ function upsertById<T extends { id: string }>(items: T[], item: T): T[] {
 }
 
 export function createLocalRepositories(
-  db: LocalStorageDatabase = new LocalStorageDatabase()
+  db: LocalStorageDatabase = defaultDatabase
 ): RepositoryContainer {
   const excursions: IExcursionRepository = {
     async getAll() {
@@ -176,13 +176,18 @@ export function createLocalRepositories(
     },
   };
 
-  return {
+  const container: RepositoryContainer = {
     excursions,
     costs,
     clients,
     reservations,
     payments,
+    async runAtomic<T>(operation: (repos: RepositoryContainer) => Promise<T>): Promise<T> {
+      return db.runInTransaction(() => operation(container));
+    },
   };
+
+  return container;
 }
 
 export const defaultRepositories = createLocalRepositories();

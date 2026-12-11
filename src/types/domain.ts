@@ -147,6 +147,7 @@ export type StaffRole = 'guia' | 'coordenador' | 'monitor' | 'auxiliar' | 'outro
 export interface DriverCostDetails {
   driverName: string;
   driverCount: number;
+  chargeBasis?: 'diaria' | 'fixo_viagem';
   dailyRateCents: number;
   days: number;
   overtimeCents: number;
@@ -160,6 +161,7 @@ export interface StaffCostDetails {
   staffName: string;
   role: StaffRole;
   staffCount: number;
+  chargeBasis?: 'diaria' | 'fixo_viagem';
   dailyRateCents: number;
   days: number;
   mealsCents: number;

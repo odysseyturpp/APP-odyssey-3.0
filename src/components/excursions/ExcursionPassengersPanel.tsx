@@ -978,11 +978,19 @@ export const ExcursionPassengersPanel: React.FC<ExcursionPassengersPanelProps> =
                       setSelectedSummaryId(s.participant.id);
                       setEditSeatValue(s.participant.seatNumber);
                       setEditSeatOpen(false);
-                      setPayType('pagamento');
-                      setPayAmountCents(s.remainingBalanceCents);
                       const firstRefundable = s.refundablePayments.find(
                         (p) => p.availableToRefundCents > 0
                       );
+                      const paymentBlocked =
+                        s.reservation.status === 'cancelada' ||
+                        s.reservation.status === 'lista_espera';
+                      if (paymentBlocked && firstRefundable) {
+                        setPayType('estorno');
+                        setPayAmountCents(firstRefundable.availableToRefundCents);
+                      } else {
+                        setPayType('pagamento');
+                        setPayAmountCents(s.remainingBalanceCents);
+                      }
                       setReversedTxId(firstRefundable?.transactionId || '');
                       setPayError('');
                     }}
@@ -1187,6 +1195,10 @@ export const ExcursionPassengersPanel: React.FC<ExcursionPassengersPanelProps> =
                   <button
                     type="button"
                     aria-pressed={payType === 'pagamento'}
+                    disabled={
+                      selectedSummary.reservation.status === 'cancelada' ||
+                      selectedSummary.reservation.status === 'lista_espera'
+                    }
                     onClick={() => {
                       setPayType('pagamento');
                       setPayAmountCents(selectedSummary.remainingBalanceCents);
@@ -1210,6 +1222,16 @@ export const ExcursionPassengersPanel: React.FC<ExcursionPassengersPanelProps> =
                   </button>
                 </div>
               </div>
+
+              {(selectedSummary.reservation.status === 'cancelada' ||
+                selectedSummary.reservation.status === 'lista_espera') &&
+                payType === 'pagamento' && (
+                  <p className="text-xs text-amber-200 bg-amber-500/10 border border-amber-400/25 rounded-lg p-2.5">
+                    {selectedSummary.reservation.status === 'lista_espera'
+                      ? 'Reserva em lista de espera não aceita novo recebimento. Altere a situação para pendente ou confirmada antes de registrar pagamento.'
+                      : 'Reserva cancelada não aceita novo recebimento. Utilize a aba Estorno caso haja saldo líquido a devolver.'}
+                  </p>
+                )}
 
               {payError && (
                 <p className="text-xs text-red-200 bg-red-500/15 border border-red-400/30 rounded-lg p-2.5">
@@ -1311,7 +1333,12 @@ export const ExcursionPassengersPanel: React.FC<ExcursionPassengersPanelProps> =
               <div className="flex justify-end">
                 <button
                   type="submit"
-                  disabled={payType === 'estorno' && availableRefundOptions.length === 0}
+                  disabled={
+                    (payType === 'estorno' && availableRefundOptions.length === 0) ||
+                    (payType === 'pagamento' &&
+                      (selectedSummary.reservation.status === 'cancelada' ||
+                        selectedSummary.reservation.status === 'lista_espera'))
+                  }
                   className={`px-4 py-2 text-xs ${
                     payType === 'estorno' ? 'odyssey-btn-danger' : 'odyssey-btn-primary'
                   }`}

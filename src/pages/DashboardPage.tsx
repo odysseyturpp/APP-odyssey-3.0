@@ -58,16 +58,30 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
 }) => {
   const [snapshot, setSnapshot] = useState<DashboardSnapshot | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
     setLoading(true);
-    defaultExcursionService.getDashboardSnapshot().then((data) => {
-      if (active) {
-        setSnapshot(data);
-        setLoading(false);
-      }
-    });
+    setLoadError(null);
+    defaultExcursionService
+      .getDashboardSnapshot()
+      .then((data) => {
+        if (active) {
+          setSnapshot(data);
+          setLoading(false);
+        }
+      })
+      .catch((err) => {
+        if (active) {
+          setLoadError(
+            err instanceof Error
+              ? err.message
+              : 'Erro ao carregar dados do dashboard.'
+          );
+          setLoading(false);
+        }
+      });
     return () => {
       active = false;
     };
@@ -101,7 +115,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     return { totalCap, totalAllocated, occupancyRate };
   }, [snapshot]);
 
-  if (loading || !snapshot) {
+  if (loading) {
     return (
       <div className="space-y-6 animate-pulse">
         <div className="h-20 rounded-xl bg-white/[0.04] border border-white/10" />
@@ -115,6 +129,15 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
           <div className="content-band h-72" />
           <div className="content-band h-72" />
         </div>
+      </div>
+    );
+  }
+
+  if (loadError || !snapshot) {
+    return (
+      <div className="content-band p-6 border-red-400/30 bg-red-500/10 text-red-100 space-y-2">
+        <h2 className="text-sm font-semibold">Não foi possível carregar o Dashboard</h2>
+        <p className="text-xs text-red-200">{loadError || 'Dados indisponíveis.'}</p>
       </div>
     );
   }
@@ -271,7 +294,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
           </div>
           <div className="metric-value">{snapshot.totalExcursions}</div>
           <div className="metric-caption">
-            {snapshot.upcomingCount} próximas · {snapshot.inProgressOrCompletedCount} ativas
+            {snapshot.upcomingCount} próximas · {snapshot.inProgressOrCompletedCount} em andamento/realizadas
           </div>
         </div>
 
@@ -591,6 +614,14 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   {formatBRL(snapshot.pendingReceivablesTotalCents)}
                 </span>
               </div>
+              {snapshot.pendingRefundsTotalCents > 0 && (
+                <div className="flex items-center justify-between">
+                  <span className="text-slate-400">Devoluções pendentes</span>
+                  <span className="font-mono font-semibold tabular-nums text-red-400">
+                    {formatBRL(snapshot.pendingRefundsTotalCents)}
+                  </span>
+                </div>
+              )}
             </div>
 
             <div className="mt-4 pt-3 border-t border-white/10 flex items-center justify-between text-[11px] text-slate-400">
@@ -696,7 +727,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
 
       <footer className="page-footer">
         <span>Odyssey Tur — Sistema de Gestão de Excursões</span>
-        <span>Persistência local ativa</span>
+        <span>Armazenamento local neste navegador (use Backup .json)</span>
       </footer>
     </div>
   );

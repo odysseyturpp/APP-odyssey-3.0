@@ -124,18 +124,119 @@ export interface GeocodingSearchResult {
   error?: string;
 }
 
-const ALLOWED_PLACE_VALUES = new Set([
+const ALLOWED_CITY_PLACE_VALUES = new Set([
   'city',
   'town',
   'village',
   'municipality',
-  'borough',
+]);
+
+const REJECTED_CITY_VALUES = new Set([
   'suburb',
+  'borough',
   'district',
+  'neighbourhood',
+  'neighborhood',
+  'quarter',
+  'city_block',
+  'hamlet',
+  'isolated_dwelling',
+  'farm',
+  'allotments',
   'island',
+  'islet',
+  'archipelago',
+  'region',
+  'county',
+  'state',
+  'country',
+  'continent',
+  'street',
+  'house',
+  'road',
+  'residential',
+]);
+
+const REJECTED_CITY_KEYS = new Set([
+  'highway',
+  'amenity',
+  'shop',
+  'building',
+  'tourism',
+  'leisure',
+  'natural',
+  'aeroway',
+  'railway',
+  'waterway',
+  'landuse',
+  'man_made',
+  'office',
+  'craft',
+  'emergency',
+  'healthcare',
 ]);
 
 const ALLOWED_GENERAL_KEYS = new Set(['place', 'tourism', 'natural', 'leisure', 'aeroway']);
+
+function isValidCityFeature(feat: PhotonFeature): boolean {
+  const props = feat.properties ?? {};
+  const osmKey = (props.osm_key || '').toLowerCase();
+  const osmValue = (props.osm_value || '').toLowerCase();
+  const featType = (props.type || '').toLowerCase();
+
+  if (REJECTED_CITY_KEYS.has(osmKey)) return false;
+  if (REJECTED_CITY_VALUES.has(osmValue) || REJECTED_CITY_VALUES.has(featType)) {
+    return false;
+  }
+
+  if (osmKey === 'place') {
+    if (ALLOWED_CITY_PLACE_VALUES.has(osmValue)) return true;
+    if (osmValue === 'locality') {
+      return Boolean(props.city || props.town || props.village || props.municipality || props.name);
+    }
+    if (!osmValue && (featType === 'city' || featType === 'locality')) {
+      return Boolean(props.city || props.town || props.village || props.municipality || props.name);
+    }
+    return false;
+  }
+
+  if (osmKey === 'boundary' && osmValue === 'administrative') {
+    return Boolean(props.city || props.town || props.village || props.municipality || featType === 'city');
+  }
+
+  // Sem osm_key explicito (ex.: respostas simplificadas): aceita somente se type/campos indicarem cidade
+  if (!osmKey && (featType === 'city' || featType === 'town' || featType === 'village' || featType === 'municipality')) {
+    return Boolean(props.city || props.town || props.village || props.municipality || props.name);
+  }
+
+  return false;
+}
+
+function isValidPlaceFeature(feat: PhotonFeature): boolean {
+  const props = feat.properties ?? {};
+  const osmKey = (props.osm_key || '').toLowerCase();
+  const osmValue = (props.osm_value || '').toLowerCase();
+  if (osmKey === 'highway' && (osmValue === 'residential' || osmValue === 'service')) {
+    return false;
+  }
+  return !osmKey || ALLOWED_GENERAL_KEYS.has(osmKey) || osmKey === 'boundary';
+}
+
+function extractValidCoordinates(coords?: [number, number]): { lat?: number; lon?: number } {
+  if (!Array.isArray(coords) || coords.length < 2) return {};
+  const [lon, lat] = coords;
+  if (
+    typeof lon !== 'number' ||
+    typeof lat !== 'number' ||
+    !Number.isFinite(lon) ||
+    !Number.isFinite(lat) ||
+    Math.abs(lon) > 180 ||
+    Math.abs(lat) > 90
+  ) {
+    return {};
+  }
+  return { lon, lat };
+}
 
 function scoreLocation(
   feat: PhotonFeature,
@@ -143,25 +244,32 @@ function scoreLocation(
 ): number {
   const props = feat.properties ?? {};
   const nameNorm = normalizeSearchText(
-    props.name || props.city || props.town || props.village || ''
+    props.name || props.city || props.town || props.village || props.municipality || ''
   );
   let score = 0;
 
-  if (nameNorm === normalizedQuery) score += 100;
-  else if (nameNorm.startsWith(normalizedQuery)) score += 60;
-  else if (nameNorm.includes(normalizedQuery)) score += 25;
+  if (nameNorm === normalizedQuery) score += 120;
+  else if (nameNorm.startsWith(normalizedQuery)) score += 70;
+  else if (nameNorm.includes(normalizedQuery)) score += 30;
 
   if (props.osm_key === 'place') {
     score += 40;
-    if (props.osm_value === 'city' || props.osm_value === 'municipality') score += 30;
-    else if (props.osm_value === 'town') score += 20;
-    else if (props.osm_value === 'village') score += 10;
+    if (props.osm_value === 'city') score += 50;
+    else if (props.osm_value === 'town') score += 40;
+    else if (props.osm_value === 'village') score += 30;
+    else if (props.osm_value === 'municipality') score += 25;
+    else if (props.osm_value === 'locality') score += 15;
+  } else if (props.type === 'city') {
+    score += 45;
   } else if (props.osm_key === 'tourism') {
-    score += 25;
+    score += 20;
   }
 
+  if (props.state) score += 4;
+  if (props.country) score += 4;
+
   if (props.countrycode?.toUpperCase() === 'BR') {
-    score += 12;
+    score += 8;
   }
 
   return score;
@@ -175,7 +283,7 @@ export type FetchLike = (
 /**
  * Servico isolado e configuravel de geolocalizacao compativel com OpenStreetMap (Photon).
  * - Utiliza lang=default (compativel com Photon API).
- * - Prioriza cidades/localidades com layers e ranking sem acentos.
+ * - Em modo 'city', aceita apenas cidades/vilas/municipios reais (rejeita bairros, ruas e POIs sem fallback permissivo).
  * - Suporta cancelamento via AbortSignal, cache de sessao e fallback manual.
  */
 export class GeocodingService {
@@ -195,7 +303,7 @@ export class GeocodingService {
     trimmedQuery: string,
     useCityLayer: boolean,
     signal?: AbortSignal
-  ): Promise<{ features: PhotonFeature[]; error?: string }> {
+  ): Promise<{ features: PhotonFeature[]; error?: string; aborted?: boolean }> {
     const url = new URL(this.config.endpoint);
     url.searchParams.set('q', trimmedQuery);
     url.searchParams.set('limit', String(this.config.limit));
@@ -215,6 +323,10 @@ export class GeocodingService {
       },
     });
 
+    if (signal?.aborted) {
+      return { features: [], aborted: true };
+    }
+
     if (!response.ok) {
       return {
         features: [],
@@ -224,6 +336,10 @@ export class GeocodingService {
     }
 
     const data = (await response.json()) as PhotonResponse;
+    if (signal?.aborted) {
+      return { features: [], aborted: true };
+    }
+
     return {
       features: Array.isArray(data.features) ? data.features : [],
     };
@@ -238,6 +354,9 @@ export class GeocodingService {
     if (trimmed.length < 2) {
       return { locations: [] };
     }
+    if (signal?.aborted) {
+      return { locations: [] };
+    }
 
     const normalizedQuery = normalizeSearchText(trimmed);
     const cacheKey = `${mode}:${normalizedQuery}`;
@@ -248,32 +367,21 @@ export class GeocodingService {
 
     try {
       const primary = await this.queryPhoton(trimmed, mode === 'city', signal);
+      if (primary.aborted || signal?.aborted) {
+        return { locations: [] };
+      }
       if (primary.error) {
         return { locations: [], error: primary.error };
       }
 
-      let rawFeatures = primary.features;
+      const rawFeatures = primary.features;
 
-      // Se a busca estrita por cidade retornar vazia, tenta uma busca ampla (pontos turisticos/regioes)
-      if (rawFeatures.length === 0 && mode === 'city') {
-        const fallback = await this.queryPhoton(trimmed, false, signal);
-        if (!fallback.error) {
-          rawFeatures = fallback.features;
-        }
-      }
+      // Filtragem estrita sem fallback permissivo para rawFeatures
+      const filtered = rawFeatures.filter((feat) =>
+        mode === 'city' ? isValidCityFeature(feat) : isValidPlaceFeature(feat)
+      );
 
-      const filtered = rawFeatures.filter((feat) => {
-        const props = feat.properties ?? {};
-        if (mode === 'city') {
-          if (props.osm_key === 'place' && props.osm_value) {
-            return ALLOWED_PLACE_VALUES.has(props.osm_value) || props.type === 'city' || props.type === 'locality';
-          }
-          return props.type === 'city' || props.type === 'locality' || ALLOWED_GENERAL_KEYS.has(props.osm_key || '');
-        }
-        return !props.osm_key || ALLOWED_GENERAL_KEYS.has(props.osm_key);
-      });
-
-      const candidates = (filtered.length > 0 ? filtered : rawFeatures)
+      const candidates = filtered
         .slice()
         .sort((a, b) => scoreLocation(b, normalizedQuery) - scoreLocation(a, normalizedQuery));
 
@@ -282,11 +390,19 @@ export class GeocodingService {
 
       for (const feat of candidates) {
         const props = feat.properties ?? {};
+        const osmValue = (props.osm_value || '').toLowerCase();
+        const featType = (props.type || '').toLowerCase();
+        const isSettlementName =
+          ALLOWED_CITY_PLACE_VALUES.has(osmValue) ||
+          osmValue === 'locality' ||
+          featType === 'city';
+
         const name = (
           props.name ||
           props.city ||
           props.town ||
           props.village ||
+          props.municipality ||
           ''
         ).trim();
         const city = (
@@ -294,18 +410,18 @@ export class GeocodingService {
           props.town ||
           props.village ||
           props.municipality ||
-          props.name ||
+          (mode === 'city' && isSettlementName ? props.name : '') ||
           ''
         ).trim();
         const state = (props.state || '').trim();
         const country = (props.country || '').trim();
-        const countryCode = props.countrycode?.toUpperCase();
+        const countryCode = props.countrycode?.trim().toUpperCase() || undefined;
         const stateCode = resolveStateCode(state, countryCode);
 
-        if (!name && !city) continue;
+        if (!name || (mode === 'city' && !city)) continue;
 
         const displayName = formatDestinationDisplayName({
-          name: name || city,
+          name,
           city,
           state,
           stateCode,
@@ -316,22 +432,26 @@ export class GeocodingService {
         if (seen.has(dedupeKey)) continue;
         seen.add(dedupeKey);
 
-        const coords = feat.geometry?.coordinates;
+        const { lat, lon } = extractValidCoordinates(feat.geometry?.coordinates);
         locations.push({
           id: props.osm_id ? `osm_${props.osm_id}` : generateId('dest'),
-          name: name || city,
+          name,
           city: city || name,
           state,
           stateCode,
           country,
           countryCode,
           displayName,
-          lon: coords ? coords[0] : undefined,
-          lat: coords ? coords[1] : undefined,
+          lon,
+          lat,
           isManual: false,
         });
 
         if (locations.length >= 8) break;
+      }
+
+      if (signal?.aborted) {
+        return { locations: [] };
       }
 
       if (locations.length > 0) {
@@ -340,7 +460,10 @@ export class GeocodingService {
 
       return { locations };
     } catch (err) {
-      if (err instanceof DOMException && err.name === 'AbortError') {
+      if (
+        signal?.aborted ||
+        (err instanceof Error && err.name === 'AbortError')
+      ) {
         return { locations: [] };
       }
       return {

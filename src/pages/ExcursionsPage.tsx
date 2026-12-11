@@ -65,12 +65,20 @@ export const ExcursionsPage: React.FC<ExcursionsPageProps> = ({
   useEffect(() => {
     let active = true;
     setLoading(true);
-    defaultExcursionService.listOverviews().then((data) => {
-      if (active) {
-        setItems(data);
-        setLoading(false);
-      }
-    });
+    defaultExcursionService
+      .listOverviews()
+      .then((data) => {
+        if (active) {
+          setItems(data);
+          setLoading(false);
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setItems([]);
+          setLoading(false);
+        }
+      });
     return () => {
       active = false;
     };

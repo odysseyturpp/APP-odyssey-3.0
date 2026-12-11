@@ -23,6 +23,7 @@ import {
 import {
   createMemoryStorageBackend,
   LocalStorageDatabase,
+  StorageCorruptionError,
 } from '../repositories/localStorageDb';
 import { createLocalRepositories } from '../repositories/localRepositories';
 import {
@@ -35,6 +36,7 @@ import {
   createManualDestination,
   GeocodingService,
 } from '../services/geocodingService';
+import { parseGooglePlaceToDestination } from '../components/excursions/DestinationAutocomplete';
 import { CostItem } from '../types/domain';
 
 function createTestContext() {
@@ -1424,4 +1426,950 @@ test('Fluxos completos 1 a 15 e 17: cadastro, destinos, embarques, reservas, ass
     costsWithEffectiveHistoryCount: 0,
   });
   assert.equal(guardCheck.allowed, true);
+});
+
+test('Auditoria Busca de Cidades (13 cenarios): filtro rigoroso de cidade vs bairro/POI, homonimos, coords invalidas, abort e parser Google', async () => {
+  const richFeatures = [
+    // 1. Cidade BR normal
+    {
+      geometry: { coordinates: [-46.6333, -23.5505] },
+      properties: {
+        osm_id: 201,
+        osm_key: 'place',
+        osm_value: 'city',
+        type: 'city',
+        name: 'São Paulo',
+        city: 'São Paulo',
+        state: 'São Paulo',
+        country: 'Brasil',
+        countrycode: 'BR',
+      },
+    },
+    // 2. Cidade internacional com estado e cidade sem estado
+    {
+      geometry: { coordinates: [-81.3792, 28.5383] },
+      properties: {
+        osm_id: 202,
+        osm_key: 'place',
+        osm_value: 'city',
+        type: 'city',
+        name: 'Orlando',
+        city: 'Orlando',
+        state: 'Florida',
+        country: 'United States',
+        countrycode: 'US',
+      },
+    },
+    {
+      geometry: { coordinates: [103.8198, 1.3521] },
+      properties: {
+        osm_id: 203,
+        osm_key: 'place',
+        osm_value: 'city',
+        type: 'city',
+        name: 'Singapore',
+        city: 'Singapore',
+        country: 'Singapore',
+        countrycode: 'SG',
+      },
+    },
+    // 3. Cidades homonimas (devem ser preservadas ambas)
+    {
+      geometry: { coordinates: [-56.4859, -21.1261] },
+      properties: {
+        osm_id: 204,
+        osm_key: 'place',
+        osm_value: 'town',
+        type: 'city',
+        name: 'Bonito',
+        city: 'Bonito',
+        state: 'Mato Grosso do Sul',
+        country: 'Brasil',
+        countrycode: 'BR',
+      },
+    },
+    {
+      geometry: { coordinates: [-35.7289, -8.4703] },
+      properties: {
+        osm_id: 205,
+        osm_key: 'place',
+        osm_value: 'town',
+        type: 'city',
+        name: 'Bonito',
+        city: 'Bonito',
+        state: 'Pernambuco',
+        country: 'Brasil',
+        countrycode: 'BR',
+      },
+    },
+    // 4. Bairro/Suburbio e Rua (devem ser rejeitados no modo city)
+    {
+      geometry: { coordinates: [-43.1822, -22.9711] },
+      properties: {
+        osm_id: 206,
+        osm_key: 'place',
+        osm_value: 'suburb',
+        type: 'district',
+        name: 'Copacabana',
+        city: 'Rio de Janeiro',
+        state: 'Rio de Janeiro',
+        country: 'Brasil',
+        countrycode: 'BR',
+      },
+    },
+    {
+      geometry: { coordinates: [-46.6559, -23.5614] },
+      properties: {
+        osm_id: 207,
+        osm_key: 'highway',
+        osm_value: 'primary',
+        type: 'street',
+        name: 'Avenida Paulista',
+        city: 'São Paulo',
+        state: 'São Paulo',
+        country: 'Brasil',
+        countrycode: 'BR',
+      },
+    },
+    // 5. POI turistico (rejeitado em city, aceito em place)
+    {
+      geometry: { coordinates: [-48.6177, -26.8004] },
+      properties: {
+        osm_id: 208,
+        osm_key: 'tourism',
+        osm_value: 'theme_park',
+        type: 'house',
+        name: 'Beto Carrero World',
+        city: 'Penha',
+        state: 'Santa Catarina',
+        country: 'Brasil',
+        countrycode: 'BR',
+      },
+    },
+    // 6. Coordenadas invalidas (fora da faixa ou NaN)
+    {
+      geometry: { coordinates: [999, -120] },
+      properties: {
+        osm_id: 209,
+        osm_key: 'place',
+        osm_value: 'village',
+        type: 'city',
+        name: 'Vila Coordenada Inválida',
+        city: 'Vila Coordenada Inválida',
+        state: 'Minas Gerais',
+        country: 'Brasil',
+        countrycode: 'BR',
+      },
+    },
+    // 7. Acentuacao (Sao Jose dos Campos)
+    {
+      geometry: { coordinates: [-45.8872, -23.2237] },
+      properties: {
+        osm_id: 210,
+        osm_key: 'place',
+        osm_value: 'city',
+        type: 'city',
+        name: 'São José dos Campos',
+        city: 'São José dos Campos',
+        state: 'São Paulo',
+        country: 'Brasil',
+        countrycode: 'BR',
+      },
+    },
+  ];
+
+  const norm = (s: string) =>
+    s
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase();
+
+  let fetchCalls = 0;
+  const geo = new GeocodingService({}, async (urlStr) => {
+    fetchCalls++;
+    const u = new URL(urlStr);
+    const q = norm(u.searchParams.get('q') || '');
+    const layer = u.searchParams.get('layer');
+    const matched = richFeatures.filter((f) => {
+      if (layer === 'city' && f.properties.type !== 'city' && f.properties.type !== 'district') {
+        return false;
+      }
+      return norm(f.properties.name).includes(q);
+    });
+    return new Response(JSON.stringify({ features: matched }), { status: 200 });
+  });
+
+  // Caso 1: Cidade BR
+  const sp = await geo.searchDestinations('São Paulo', { mode: 'city' });
+  assert.equal(sp.locations.length, 1);
+  assert.equal(sp.locations[0].stateCode, 'SP');
+
+  // Caso 2: Internacional
+  const orl = await geo.searchDestinations('Orlando', { mode: 'city' });
+  assert.equal(orl.locations[0].country, 'United States');
+
+  // Caso 3: Homonimas preservadas (Bonito MS e Bonito PE)
+  const bonito = await geo.searchDestinations('Bonito', { mode: 'city' });
+  assert.equal(bonito.locations.length, 2);
+  assert.deepEqual(
+    bonito.locations.map((l) => l.stateCode).sort(),
+    ['MS', 'PE']
+  );
+
+  // Caso 4: Sem acento encontra com acento ("Sao Jose")
+  const sjc = await geo.searchDestinations('Sao Jose', { mode: 'city' });
+  assert.equal(sjc.locations.length, 1);
+  assert.equal(sjc.locations[0].name, 'São José dos Campos');
+
+  // Caso 5: Prefixo incompleto ("Flor" -> vazio; "Orl" -> Orlando)
+  const orlPrefix = await geo.searchDestinations('Orl', { mode: 'city' });
+  assert.equal(orlPrefix.locations[0].name, 'Orlando');
+
+  // Caso 6: Bairro e Rua rejeitados no modo city
+  const suburb = await geo.searchDestinations('Copacabana', { mode: 'city' });
+  assert.equal(suburb.locations.length, 0);
+  const street = await geo.searchDestinations('Avenida Paulista', { mode: 'city' });
+  assert.equal(street.locations.length, 0);
+
+  // Caso 7: POI rejeitado em city, aceito em place
+  const poiAsCity = await geo.searchDestinations('Beto Carrero', { mode: 'city' });
+  assert.equal(poiAsCity.locations.length, 0);
+  const poiAsPlace = await geo.searchDestinations('Beto Carrero', { mode: 'place' });
+  assert.equal(poiAsPlace.locations.length, 1);
+  assert.equal(poiAsPlace.locations[0].city, 'Penha');
+
+  // Caso 8: Cidade sem estado formatada sem separador quebrado
+  const sg = await geo.searchDestinations('Singapore', { mode: 'city' });
+  assert.equal(sg.locations.length, 1);
+  assert.equal(sg.locations[0].displayName, 'Singapore — Singapore');
+
+  // Caso 9: Coordenadas invalidas descartadas com seguranca
+  const badCoord = await geo.searchDestinations('Vila Coordenada', { mode: 'city' });
+  assert.equal(badCoord.locations.length, 1);
+  assert.equal(badCoord.locations[0].lat, undefined);
+  assert.equal(badCoord.locations[0].lon, undefined);
+
+  // Caso 10: Query inexistente nao faz fallback sem layer no modo city (1 unica chamada)
+  const callsBeforeEmpty = fetchCalls;
+  const none = await geo.searchDestinations('InexistenteABC', { mode: 'city' });
+  assert.equal(none.locations.length, 0);
+  assert.equal(fetchCalls - callsBeforeEmpty, 1);
+
+  // Caso 11: Erro HTTP 500 tratado com mensagem amigavel
+  const err500Geo = new GeocodingService({}, async () => new Response('Server Error', { status: 500 }));
+  const err500 = await err500Geo.searchDestinations('Campinas', { mode: 'city' });
+  assert.equal(err500.locations.length, 0);
+  assert.ok(err500.error);
+
+  // Caso 12: Requisicao abortada nao popula cache nem propaga erro
+  const abortController = new AbortController();
+  let abortGeoCalls = 0;
+  const abortGeo = new GeocodingService({}, async (_url, init) => {
+    abortGeoCalls++;
+    if (init?.signal?.aborted) {
+      const err = new Error('Aborted');
+      err.name = 'AbortError';
+      throw err;
+    }
+    return new Response(JSON.stringify({ features: [richFeatures[0]] }), { status: 200 });
+  });
+  abortController.abort();
+  const abortedResult = await abortGeo.searchDestinations('São Paulo', {
+    mode: 'city',
+    signal: abortController.signal,
+  });
+  assert.equal(abortedResult.aborted, true);
+  assert.equal(abortedResult.locations.length, 0);
+  // Nao deve ter entrado no cache
+  const freshAfterAbort = await abortGeo.searchDestinations('São Paulo', { mode: 'city' });
+  assert.equal(freshAfterAbort.locations.length, 1);
+  assert.equal(abortGeoCalls, 2);
+
+  // Caso 13: Parser Google Place (city vs place, sem estado, sem coordenadas)
+  const googleCity = parseGooglePlaceToDestination(
+    {
+      id: 'gp_1',
+      displayName: 'Gramado',
+      location: { lat: () => -29.3746, lng: () => -50.8764 } as unknown as google.maps.LatLng,
+      addressComponents: [
+        { longText: 'Gramado', shortText: 'Gramado', types: ['locality'] },
+        { longText: 'Rio Grande do Sul', shortText: 'RS', types: ['administrative_area_level_1'] },
+        { longText: 'Brasil', shortText: 'BR', types: ['country'] },
+      ],
+    },
+    'Gramado',
+    'city'
+  );
+  assert.equal(googleCity.city, 'Gramado');
+  assert.equal(googleCity.stateCode, 'RS');
+  assert.equal(googleCity.lat, -29.3746);
+
+  const googlePoi = parseGooglePlaceToDestination(
+    {
+      id: 'gp_2',
+      displayName: 'Thermas dos Laranjais',
+      location: null,
+      addressComponents: [
+        { longText: 'Olímpia', shortText: 'Olímpia', types: ['administrative_area_level_2'] },
+        { longText: 'Brasil', shortText: 'BR', types: ['country'] },
+      ],
+    },
+    'Thermas',
+    'place'
+  );
+  assert.equal(googlePoi.name, 'Thermas dos Laranjais');
+  assert.equal(googlePoi.city, 'Olímpia');
+  assert.equal(googlePoi.lat, undefined);
+});
+
+test('Auditoria Motor Financeiro: Cenarios A, B (formula exata R$ 357,15), C, D, E, fixo_viagem e alertas', () => {
+  const baseTransport = {
+    type: 'onibus' as const,
+    supplier: '',
+    vehicleId: '',
+    totalCapacity: 44,
+    blockedSeats: [] as string[],
+    notes: '',
+  };
+
+  // CENARIO A: Bate e volta simples (1 dia, 0 noites)
+  const cenA = evaluateExcursionPricing({
+    excursion: {
+      nightsCount: 0,
+      departureDate: '2027-04-10',
+      returnDate: '2027-04-10',
+      transport: baseTransport,
+      pricingConfig: {
+        ...DEFAULT_PRICING_CONFIG,
+        minTargetPassengers: 30,
+        currentSalePriceCents: 20000, // R$ 200
+        desiredMarginPercent: 20,
+        salesTaxPercent: 0,
+        cardFeePercent: 0,
+        commissionPercent: 0,
+      },
+    },
+    costs: [
+      {
+        id: 'a1',
+        excursionId: 'a',
+        category: 'transporte',
+        subcategory: 'Fretamento',
+        description: 'Ônibus',
+        quantity: 1,
+        unitValueCents: 300000,
+        unitType: 'fixo',
+        status: 'contratado',
+        createdAt: '',
+        updatedAt: '',
+      },
+      {
+        id: 'a2',
+        excursionId: 'a',
+        category: 'motoristas',
+        subcategory: 'Motorista',
+        description: 'Motorista',
+        quantity: 1,
+        unitValueCents: 0,
+        unitType: 'por_motorista',
+        driverDetails: {
+          driverName: 'Paulo',
+          driverCount: 1,
+          dailyRateCents: 40000,
+          days: 1,
+          overtimeCents: 0,
+          mealsCents: 0,
+          lodgingCents: 0,
+          travelCents: 0,
+          extrasCents: 0,
+        },
+        status: 'previsto',
+        createdAt: '',
+        updatedAt: '',
+      },
+      {
+        id: 'a3',
+        excursionId: 'a',
+        category: 'ingressos_passeios',
+        subcategory: 'Ingresso',
+        description: 'Passeio',
+        quantity: 1,
+        unitValueCents: 5000,
+        unitType: 'variavel_passageiro',
+        status: 'previsto',
+        createdAt: '',
+        updatedAt: '',
+      },
+    ],
+    passengerMix: {
+      payingAdults: 30,
+      payingChildren: 0,
+      babies: 0,
+      babiesWithSeat: 0,
+      freePassengers: 0,
+      complimentary: 0,
+    },
+  });
+  assert.equal(cenA.fixedCostsCents, 340000);
+  assert.equal(cenA.variableCostsCents, 150000);
+  assert.equal(cenA.totalCostsCents, 490000);
+  assert.equal(cenA.projectedRevenueCents, 600000);
+  assert.equal(cenA.projectedProfitCents, 110000);
+  assert.equal(cenA.breakEvenPassengers, 23); // ceil(3400 / 150)
+
+  // CENARIO B: Formula exata (Fixo 6000, Variavel 50, Taxas 10%, Margem 20%, 30 pagantes)
+  // 6000 / 0.70 / 30 + 50 / 0.70 = 285.71428 + 71.42857 = 357.14285 -> R$ 357,15 (35715 cents)
+  const cenB = evaluateExcursionPricing({
+    excursion: {
+      nightsCount: 0,
+      transport: baseTransport,
+      pricingConfig: {
+        ...DEFAULT_PRICING_CONFIG,
+        minTargetPassengers: 30,
+        currentSalePriceCents: 35715,
+        desiredMarginPercent: 20,
+        salesTaxPercent: 5,
+        cardFeePercent: 3,
+        commissionPercent: 2, // soma = 10%
+      },
+    },
+    costs: [
+      {
+        id: 'b1',
+        excursionId: 'b',
+        category: 'transporte',
+        subcategory: 'Fretamento',
+        description: 'Ônibus',
+        quantity: 1,
+        unitValueCents: 600000,
+        unitType: 'fixo',
+        status: 'contratado',
+        createdAt: '',
+        updatedAt: '',
+      },
+      {
+        id: 'b2',
+        excursionId: 'b',
+        category: 'ingressos_passeios',
+        subcategory: 'Ingresso',
+        description: 'Parque',
+        quantity: 1,
+        unitValueCents: 5000,
+        unitType: 'variavel_passageiro',
+        status: 'previsto',
+        createdAt: '',
+        updatedAt: '',
+      },
+    ],
+    passengerMix: {
+      payingAdults: 30,
+      payingChildren: 0,
+      babies: 0,
+      babiesWithSeat: 0,
+      freePassengers: 0,
+      complimentary: 0,
+    },
+  });
+  assert.equal(cenB.suggestedPriceCents, 35715);
+  assert.equal(cenB.projectedRevenueCents, 1071450);
+  assert.equal(cenB.salePercentageCostsCents, 107145);
+  assert.equal(cenB.totalCostsCents, 857145);
+  assert.equal(cenB.projectedProfitCents, 214305);
+  assert.ok(Math.abs(cenB.marginPercent - 20) < 0.01);
+
+  // CENARIO C: Prejuizo e Meta de Lucro
+  const cenC = evaluateExcursionPricing({
+    excursion: {
+      nightsCount: 0,
+      transport: baseTransport,
+      pricingConfig: {
+        ...DEFAULT_PRICING_CONFIG,
+        minTargetPassengers: 20,
+        currentSalePriceCents: 20000,
+        pricingGoalMode: 'profit',
+        desiredProfitCents: 200000,
+        salesTaxPercent: 10,
+        cardFeePercent: 0,
+        commissionPercent: 0,
+      },
+    },
+    costs: [
+      {
+        id: 'c1',
+        excursionId: 'c',
+        category: 'transporte',
+        subcategory: 'Fretamento',
+        description: 'Ônibus',
+        quantity: 1,
+        unitValueCents: 500000,
+        unitType: 'fixo',
+        status: 'contratado',
+        createdAt: '',
+        updatedAt: '',
+      },
+      {
+        id: 'c2',
+        excursionId: 'c',
+        category: 'ingressos_passeios',
+        subcategory: 'Ingresso',
+        description: 'Parque',
+        quantity: 1,
+        unitValueCents: 8000,
+        unitType: 'variavel_passageiro',
+        status: 'previsto',
+        createdAt: '',
+        updatedAt: '',
+      },
+    ],
+    passengerMix: {
+      payingAdults: 20,
+      payingChildren: 0,
+      babies: 0,
+      babiesWithSeat: 0,
+      freePassengers: 0,
+      complimentary: 0,
+    },
+  });
+  assert.equal(cenC.projectedProfitCents, -300000);
+  assert.equal(cenC.marginPercent, -75);
+  assert.equal(cenC.breakEvenPassengers, 50); // ceil(5000 / (180 - 80))
+  assert.equal(cenC.suggestedPriceCents, 47778); // ceil((5000+1600+2000)/0.9 / 20)
+
+  // CENARIO D: Mix complexo (adultos, criancas, cortesias, bebes colo/assento, gratuitos)
+  const cenD = evaluateExcursionPricing({
+    excursion: {
+      nightsCount: 0,
+      transport: {
+        ...baseTransport,
+        totalCapacity: 44,
+        blockedSeats: ['01', '02'], // 42 operacionais
+      },
+      pricingConfig: {
+        ...DEFAULT_PRICING_CONFIG,
+        minTargetPassengers: 40, // 40 pagantes + 3 nao pagantes sentados = 43 > 42 => capacityAlert!
+        currentSalePriceCents: 40000,
+        childSalePriceCents: 25000,
+        salesTaxPercent: 0,
+        cardFeePercent: 0,
+        commissionPercent: 0,
+      },
+    },
+    costs: [
+      {
+        id: 'd1',
+        excursionId: 'd',
+        category: 'transporte',
+        subcategory: 'Fretamento',
+        description: 'Ônibus',
+        quantity: 1,
+        unitValueCents: 400000,
+        unitType: 'fixo',
+        status: 'contratado',
+        createdAt: '',
+        updatedAt: '',
+      },
+      {
+        id: 'd2',
+        excursionId: 'd',
+        category: 'ingressos_passeios',
+        subcategory: 'Ingresso',
+        description: 'Parque (aplica cortesia)',
+        quantity: 1,
+        unitValueCents: 5000,
+        unitType: 'variavel_passageiro',
+        appliesToComplimentary: true,
+        status: 'previsto',
+        createdAt: '',
+        updatedAt: '',
+      },
+    ],
+    passengerMix: {
+      payingAdults: 20,
+      payingChildren: 5,
+      babies: 2,
+      babiesWithSeat: 1,
+      freePassengers: 1,
+      complimentary: 2,
+    },
+  });
+  assert.equal(cenD.operationalCapacity, 42);
+  assert.equal(cenD.remainingCapacityForPaying, 39); // 42 - (2 cortesias + 1 bebe c/ assento)
+  assert.ok(cenD.capacityAlert); // minTarget=40 > 39!
+  assert.equal(cenD.payingPassengers, 25);
+  assert.equal(cenD.nonPayingPassengers, 6);
+  assert.equal(cenD.totalPassengers, 31);
+  assert.equal(cenD.seatedPassengers, 28); // 25 pagantes + 2 cortesias + 1 bebe c/ assento
+  // Variavel aplica apenas a pagantes + cortesias = 27 * 50 = 1.350 (nao aplica a bebes nem free)
+  assert.equal(cenD.variableCostsCents, 135000);
+  const fullD = cenD.scenarios.find((s) => s.id === 'occ_100')!;
+  assert.equal(fullD.payingPassengers, 39);
+  assert.equal(fullD.nonPayingSeatedPassengers, 3);
+  assert.equal(fullD.seatedPassengers, 42);
+  assert.equal(fullD.exceedsCapacity, false);
+
+  // CENARIO E: Pernoite 2 noites / 3 diarias, motorista fixo_viagem vs funcionario diaria e alerta taxa duplicada
+  const cenE = evaluateExcursionPricing({
+    excursion: {
+      nightsCount: 2,
+      departureDate: '2027-06-10',
+      returnDate: '2027-06-12',
+      transport: baseTransport,
+      pricingConfig: {
+        ...DEFAULT_PRICING_CONFIG,
+        minTargetPassengers: 20,
+        currentSalePriceCents: 50000,
+        salesTaxPercent: 0,
+        cardFeePercent: 3, // configurado no pricingConfig
+        commissionPercent: 0,
+      },
+    },
+    costs: [
+      {
+        id: 'e1',
+        excursionId: 'e',
+        category: 'hospedagem_alimentacao',
+        subcategory: 'Hospedagem',
+        description: 'Apartamento',
+        quantity: 2,
+        unitValueCents: 20000, // 2 * 200 * 2 noites = 800
+        unitType: 'por_noite',
+        status: 'previsto',
+        createdAt: '',
+        updatedAt: '',
+      },
+      {
+        id: 'e2',
+        excursionId: 'e',
+        category: 'transporte',
+        subcategory: 'Diária',
+        description: 'Diária extra',
+        quantity: 1,
+        unitValueCents: 30000, // 1 * 300 * 3 diarias = 900
+        unitType: 'por_diaria',
+        status: 'previsto',
+        createdAt: '',
+        updatedAt: '',
+      },
+      {
+        id: 'e3',
+        excursionId: 'e',
+        category: 'motoristas',
+        subcategory: 'Motorista',
+        description: 'Motorista fechado por viagem',
+        quantity: 1,
+        unitValueCents: 0,
+        unitType: 'por_motorista',
+        driverDetails: {
+          driverName: 'Carlos',
+          driverCount: 1,
+          chargeBasis: 'fixo_viagem',
+          dailyRateCents: 60000, // 600 fixo pela viagem (nao multiplica por 3 dias!)
+          days: 3,
+          overtimeCents: 0,
+          mealsCents: 10000,
+          lodgingCents: 0,
+          travelCents: 0,
+          extrasCents: 0,
+        },
+        status: 'previsto',
+        createdAt: '',
+        updatedAt: '',
+      },
+      {
+        id: 'e4',
+        excursionId: 'e',
+        category: 'equipe',
+        subcategory: 'Guia',
+        description: 'Guias por diária',
+        quantity: 1,
+        unitValueCents: 0,
+        unitType: 'por_funcionario',
+        staffDetails: {
+          staffName: 'Equipe',
+          role: 'guia',
+          staffCount: 2,
+          chargeBasis: 'diaria',
+          dailyRateCents: 15000, // 2 * 3 * 150 = 900
+          days: 3,
+          mealsCents: 0,
+          lodgingCents: 0,
+          transportCents: 0,
+          extrasCents: 0,
+        },
+        status: 'previsto',
+        createdAt: '',
+        updatedAt: '',
+      },
+      {
+        id: 'e5',
+        excursionId: 'e',
+        category: 'administrativo_comercial',
+        subcategory: 'Taxa de cartão',
+        description: 'Taxa de cartão adicional',
+        quantity: 1,
+        unitValueCents: 0,
+        unitType: 'percentual_venda',
+        percentageRate: 2,
+        status: 'previsto',
+        createdAt: '',
+        updatedAt: '',
+      },
+    ],
+    passengerMix: {
+      payingAdults: 20,
+      payingChildren: 0,
+      babies: 0,
+      babiesWithSeat: 0,
+      freePassengers: 0,
+      complimentary: 0,
+    },
+  });
+
+  assert.equal(cenE.nightsCount, 2);
+  assert.equal(cenE.daysCount, 3);
+  assert.equal(
+    cenE.evaluatedItems.find((i) => i.item.id === 'e1')!.computedTotalCents,
+    80000
+  );
+  assert.equal(
+    cenE.evaluatedItems.find((i) => i.item.id === 'e2')!.computedTotalCents,
+    90000
+  );
+  assert.equal(
+    cenE.evaluatedItems.find((i) => i.item.id === 'e3')!.computedTotalCents,
+    70000
+  );
+  assert.equal(
+    cenE.evaluatedItems.find((i) => i.item.id === 'e4')!.computedTotalCents,
+    90000
+  );
+  assert.equal(cenE.fixedCostsCents, 330000);
+  assert.ok(cenE.duplicateFeeWarnings.length >= 1);
+});
+
+test('Atomicidade e Rollback em reservas, bloqueio de lista de espera, troca de assento e devolucoes no Dashboard', async () => {
+  const ctx = createTestContext();
+  const draft = createEmptyExcursionDraft('2027-07-20');
+  draft.name = 'Viagem Transacional';
+  draft.primaryDestination = createManualDestination('Brotas', 'Brotas', 'São Paulo', 'Brasil', 'SP');
+  draft.transport.totalCapacity = 20;
+  draft.pricingConfig.currentSalePriceCents = 40000;
+  draft.status = 'ativa';
+  const exc = (await ctx.excursionService.saveExcursion(draft)).excursion!;
+  const cli = (
+    await ctx.clientService.saveClient({
+      fullName: 'Rafael Costa',
+      cpf: '52998224725',
+      birthDate: '',
+      phone: '11912345678',
+      whatsapp: '11912345678',
+      email: '',
+      notes: '',
+    })
+  ).client!;
+
+  // 1. Falha no 2o participante deve fazer rollback completo (0 reservas e 0 participantes orfaos)
+  let savePartCount = 0;
+  const flakyRepos = {
+    ...ctx.repos,
+    runAtomic: undefined, // testa tambem a compensacao explicita sem runAtomic
+    reservations: {
+      ...ctx.repos.reservations,
+      async saveParticipant(p: Parameters<typeof ctx.repos.reservations.saveParticipant>[0]) {
+        savePartCount++;
+        if (savePartCount === 2) {
+          throw new Error('Falha simulada ao gravar segundo participante');
+        }
+        return ctx.repos.reservations.saveParticipant(p);
+      },
+    },
+  };
+  const flakyService = new ReservationService(flakyRepos);
+
+  await assert.rejects(
+    () =>
+      flakyService.createReservation({
+        excursionId: exc.id,
+        responsibleClientId: cli.id,
+        status: 'confirmada',
+        notes: '',
+        participants: [
+          {
+            fullName: 'Participante 1',
+            cpf: '',
+            birthDate: '',
+            phone: '',
+            relationship: 'Titular',
+            category: 'adulto',
+            occupiesSeat: true,
+            isPaying: true,
+            seatNumber: '01',
+            individualTariffCents: 40000,
+            discountCents: 0,
+            notes: '',
+          },
+          {
+            fullName: 'Participante 2',
+            cpf: '',
+            birthDate: '',
+            phone: '',
+            relationship: 'Acompanhante',
+            category: 'adulto',
+            occupiesSeat: true,
+            isPaying: true,
+            seatNumber: '02',
+            individualTariffCents: 40000,
+            discountCents: 0,
+            notes: '',
+          },
+        ],
+      }),
+    /Falha simulada/
+  );
+
+  assert.equal((await ctx.repos.reservations.getReservationsByExcursion(exc.id)).length, 0);
+  assert.equal((await ctx.repos.reservations.getParticipantsByExcursion(exc.id)).length, 0);
+
+  // 2. Lista de espera bloqueia pagamento; promover para pendente libera pagamento
+  const waitlist = await ctx.reservationService.createReservation({
+    excursionId: exc.id,
+    responsibleClientId: cli.id,
+    status: 'lista_espera',
+    notes: '',
+    participants: [
+      {
+        fullName: 'Rafael Costa',
+        cpf: cli.cpf,
+        birthDate: '',
+        phone: cli.phone,
+        relationship: 'Titular',
+        category: 'adulto',
+        occupiesSeat: true,
+        isPaying: true,
+        seatNumber: '05', // deve ser ignorado na lista de espera
+        individualTariffCents: 40000,
+        discountCents: 0,
+        notes: '',
+      },
+    ],
+  });
+  const partWait = waitlist.participants![0];
+  assert.equal(partWait.seatNumber, null);
+
+  const blockedPay = await ctx.reservationService.addPaymentOrRefund({
+    participantId: partWait.id,
+    type: 'pagamento',
+    amountCents: 10000,
+    method: 'pix',
+    description: 'Tentativa na espera',
+  });
+  assert.ok(blockedPay.error);
+
+  await ctx.reservationService.updateReservationStatus(waitlist.reservation!.id, 'pendente');
+  const seatSwap = await ctx.reservationService.updateParticipant(partWait.id, {
+    seatNumber: '05',
+  });
+  assert.equal(seatSwap.participant?.seatNumber, '05');
+
+  const okPay = await ctx.reservationService.addPaymentOrRefund({
+    participantId: partWait.id,
+    type: 'pagamento',
+    amountCents: 15000,
+    method: 'pix',
+    description: 'Sinal após aprovação',
+  });
+  assert.equal(okPay.summary?.netReceivedCents, 15000);
+
+  // 3. Cancelar reserva com saldo recebido deve refletir em Dashboard.pendingRefundsTotalCents
+  await ctx.reservationService.updateReservationStatus(waitlist.reservation!.id, 'cancelada');
+  const dash = await ctx.excursionService.getDashboardSnapshot(new Date(2027, 0, 1));
+  assert.equal(dash.pendingRefundsTotalCents, 15000);
+  assert.equal(dash.receivedTotalCents, 15000);
+});
+
+test('Persistencia local protegida: deteccao de corrupcao sem sobrescrita, backup automatico, export/import e integridade referencial', async () => {
+  const backend = createMemoryStorageBackend();
+  const key = 'test_corrupt_guard';
+  const db = new LocalStorageDatabase(backend, key);
+  const repos = createLocalRepositories(db);
+  const exService = new ExcursionService(repos);
+
+  const draft = createEmptyExcursionDraft('2027-08-10');
+  draft.name = 'Excursão Protegida';
+  draft.primaryDestination = createManualDestination('Bonito', 'Bonito', 'Mato Grosso do Sul', 'Brasil', 'MS');
+  draft.status = 'ativa';
+  await exService.saveExcursion(draft);
+
+  const exported = db.exportBackupJson();
+  assert.ok(exported.includes('odyssey-tur-backup'));
+
+  // Simular corrupcao direta no localStorage
+  const corruptedPayload = '{ "version": 1, "excursions": [CORRUPTO';
+  backend.setItem(key, corruptedPayload);
+
+  // read() e update() NAO podem devolver vazio nem sobrescrever payload corrompido
+  assert.throws(() => db.read(), StorageCorruptionError);
+  assert.throws(
+    () => db.update((s) => ({ ...s, excursions: [] })),
+    StorageCorruptionError
+  );
+  assert.equal(backend.getItem(key), corruptedPayload);
+
+  const health = db.inspectHealth();
+  assert.equal(health.healthy, false);
+  assert.equal(health.hasBackupData, true);
+
+  // Restaurar do backup automatico recupera dados intactos
+  const restored = db.restoreLastGoodBackup();
+  assert.equal(restored.excursions.length, 1);
+  assert.equal(db.inspectHealth().healthy, true);
+
+  // Importacao rejeita arquivo com referencia orfa preservando base atual
+  const invalidImport = JSON.stringify({
+    version: 1,
+    excursions: [],
+    costs: [
+      {
+        id: 'c_orphan',
+        excursionId: 'exc_inexistente',
+        category: 'transporte',
+        subcategory: 'Fretamento',
+        description: 'Órfão',
+        quantity: 1,
+        unitValueCents: 1000,
+        unitType: 'fixo',
+        status: 'previsto',
+        createdAt: '',
+        updatedAt: '',
+      },
+    ],
+    clients: [],
+    reservations: [],
+    participants: [],
+    payments: [],
+  });
+  assert.throws(() => db.importBackupJson(invalidImport), /excursão inexistente/);
+  assert.equal(db.read().excursions.length, 1);
+
+  // Transacao com erro faz rollback completo do storage
+  await assert.rejects(
+    () =>
+      db.runInTransaction(async () => {
+        await repos.clients.save({
+          id: 'cli_tx',
+          fullName: 'Teste Rollback',
+          cpf: '',
+          birthDate: '',
+          phone: '',
+          whatsapp: '',
+          email: '',
+          notes: '',
+          createdAt: '',
+          updatedAt: '',
+        });
+        throw new Error('Erro dentro da transação');
+      }),
+    /Erro dentro da transação/
+  );
+  assert.equal(db.read().clients.length, 0);
 });

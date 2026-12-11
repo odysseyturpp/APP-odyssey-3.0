@@ -170,6 +170,7 @@ export const ExcursionCalculatorPanel: React.FC<ExcursionCalculatorPanelProps> =
   // Campos especificos Motorista
   const [driverName, setDriverName] = useState('');
   const [driverCount, setDriverCount] = useState(1);
+  const [driverChargeBasis, setDriverChargeBasis] = useState<'diaria' | 'fixo_viagem'>('diaria');
   const [driverDailyRateCents, setDriverDailyRateCents] = useState(0);
   const [driverDays, setDriverDays] = useState(tripDays);
   const [driverOvertimeCents, setDriverOvertimeCents] = useState(0);
@@ -182,6 +183,7 @@ export const ExcursionCalculatorPanel: React.FC<ExcursionCalculatorPanelProps> =
   const [staffName, setStaffName] = useState('');
   const [staffRole, setStaffRole] = useState<StaffRole>('guia');
   const [staffCount, setStaffCount] = useState(1);
+  const [staffChargeBasis, setStaffChargeBasis] = useState<'diaria' | 'fixo_viagem'>('diaria');
   const [staffDailyRateCents, setStaffDailyRateCents] = useState(0);
   const [staffDays, setStaffDays] = useState(tripDays);
   const [staffMealsCents, setStaffMealsCents] = useState(0);
@@ -257,6 +259,7 @@ export const ExcursionCalculatorPanel: React.FC<ExcursionCalculatorPanelProps> =
     setAppliesToComplimentary(true);
     setDriverName('');
     setDriverCount(1);
+    setDriverChargeBasis('diaria');
     setDriverDailyRateCents(0);
     setDriverDays(tripDays);
     setDriverOvertimeCents(0);
@@ -267,6 +270,7 @@ export const ExcursionCalculatorPanel: React.FC<ExcursionCalculatorPanelProps> =
     setStaffName('');
     setStaffRole('guia');
     setStaffCount(1);
+    setStaffChargeBasis('diaria');
     setStaffDailyRateCents(0);
     setStaffDays(tripDays);
     setStaffMealsCents(0);
@@ -292,6 +296,7 @@ export const ExcursionCalculatorPanel: React.FC<ExcursionCalculatorPanelProps> =
     if (item.driverDetails) {
       setDriverName(item.driverDetails.driverName);
       setDriverCount(item.driverDetails.driverCount);
+      setDriverChargeBasis(item.driverDetails.chargeBasis ?? 'diaria');
       setDriverDailyRateCents(item.driverDetails.dailyRateCents);
       setDriverDays(item.driverDetails.days);
       setDriverOvertimeCents(item.driverDetails.overtimeCents);
@@ -305,6 +310,7 @@ export const ExcursionCalculatorPanel: React.FC<ExcursionCalculatorPanelProps> =
       setStaffName(item.staffDetails.staffName);
       setStaffRole(item.staffDetails.role);
       setStaffCount(item.staffDetails.staffCount);
+      setStaffChargeBasis(item.staffDetails.chargeBasis ?? 'diaria');
       setStaffDailyRateCents(item.staffDetails.dailyRateCents);
       setStaffDays(item.staffDetails.days);
       setStaffMealsCents(item.staffDetails.mealsCents);
@@ -350,8 +356,9 @@ export const ExcursionCalculatorPanel: React.FC<ExcursionCalculatorPanelProps> =
       payload.driverDetails = {
         driverName: driverName.trim() || 'Motorista principal',
         driverCount: Math.max(1, driverCount),
+        chargeBasis: driverChargeBasis,
         dailyRateCents: driverDailyRateCents,
-        days: Math.max(1, driverDays),
+        days: driverChargeBasis === 'fixo_viagem' ? 1 : Math.max(1, driverDays),
         overtimeCents: driverOvertimeCents,
         mealsCents: driverMealsCents,
         lodgingCents: driverLodgingCents,
@@ -373,8 +380,9 @@ export const ExcursionCalculatorPanel: React.FC<ExcursionCalculatorPanelProps> =
         staffName: staffName.trim() || subcategory,
         role: staffRole,
         staffCount: Math.max(1, staffCount),
+        chargeBasis: staffChargeBasis,
         dailyRateCents: staffDailyRateCents,
-        days: Math.max(1, staffDays),
+        days: staffChargeBasis === 'fixo_viagem' ? 1 : Math.max(1, staffDays),
         mealsCents: staffMealsCents,
         lodgingCents: staffLodgingCents,
         transportCents: staffTransportCents,
@@ -489,6 +497,25 @@ export const ExcursionCalculatorPanel: React.FC<ExcursionCalculatorPanelProps> =
         <div className="p-3.5 bg-amber-500/15 border border-amber-400/30 rounded-xl flex items-start gap-2.5 text-xs text-amber-200">
           <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-300" />
           <span>{evaluation.suggestedPriceWarning}</span>
+        </div>
+      )}
+
+      {evaluation.capacityAlert && (
+        <div className="p-3.5 bg-red-500/15 border border-red-400/30 rounded-xl flex items-start gap-2.5 text-xs text-red-200">
+          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-red-300" />
+          <span>{evaluation.capacityAlert}</span>
+        </div>
+      )}
+
+      {evaluation.duplicateFeeWarnings.length > 0 && (
+        <div className="p-3.5 bg-amber-500/15 border border-amber-400/30 rounded-xl space-y-1 text-xs text-amber-200">
+          <div className="flex items-center gap-2 font-semibold text-amber-300">
+            <AlertTriangle className="w-4 h-4 shrink-0" />
+            <span>Atenção para possível duplicidade de taxas percentuais</span>
+          </div>
+          {evaluation.duplicateFeeWarnings.map((warn, i) => (
+            <p key={i}>{warn}</p>
+          ))}
         </div>
       )}
 
@@ -956,25 +983,44 @@ export const ExcursionCalculatorPanel: React.FC<ExcursionCalculatorPanelProps> =
                   </div>
                   <div>
                     <label className="block text-[11px] font-medium text-slate-300 mb-1">
-                      Valor da diária
+                      Base de cobrança
+                    </label>
+                    <select
+                      value={driverChargeBasis}
+                      onChange={(e) =>
+                        setDriverChargeBasis(e.target.value as 'diaria' | 'fixo_viagem')
+                      }
+                      className="odyssey-select text-xs"
+                    >
+                      <option value="diaria">Por diária</option>
+                      <option value="fixo_viagem">Valor fixo por viagem</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-medium text-slate-300 mb-1">
+                      {driverChargeBasis === 'fixo_viagem'
+                        ? 'Valor por viagem'
+                        : 'Valor da diária'}
                     </label>
                     <MoneyInput
                       valueCents={driverDailyRateCents}
                       onChangeCents={setDriverDailyRateCents}
                     />
                   </div>
-                  <div>
-                    <label className="block text-[11px] font-medium text-slate-300 mb-1">
-                      Qtd. de dias
-                    </label>
-                    <input
-                      type="number"
-                      min={1}
-                      value={driverDays}
-                      onChange={(e) => setDriverDays(Math.max(1, Number(e.target.value) || 1))}
-                      className="odyssey-input font-mono"
-                    />
-                  </div>
+                  {driverChargeBasis === 'diaria' && (
+                    <div>
+                      <label className="block text-[11px] font-medium text-slate-300 mb-1">
+                        Qtd. de dias
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        value={driverDays}
+                        onChange={(e) => setDriverDays(Math.max(1, Number(e.target.value) || 1))}
+                        className="odyssey-input font-mono"
+                      />
+                    </div>
+                  )}
                   <div>
                     <label className="block text-[11px] font-medium text-slate-300 mb-1">
                       Horas extras
@@ -1025,7 +1071,9 @@ export const ExcursionCalculatorPanel: React.FC<ExcursionCalculatorPanelProps> =
                   Total calculado:{' '}
                   <strong className="text-white">
                     {formatBRL(
-                      driverCount * driverDailyRateCents * driverDays +
+                      driverCount *
+                        driverDailyRateCents *
+                        (driverChargeBasis === 'fixo_viagem' ? 1 : driverDays) +
                         driverOvertimeCents +
                         driverMealsCents +
                         driverLodgingCents +
@@ -1083,25 +1131,44 @@ export const ExcursionCalculatorPanel: React.FC<ExcursionCalculatorPanelProps> =
                   </div>
                   <div>
                     <label className="block text-[11px] font-medium text-slate-300 mb-1">
-                      Valor da diária
+                      Base de cobrança
+                    </label>
+                    <select
+                      value={staffChargeBasis}
+                      onChange={(e) =>
+                        setStaffChargeBasis(e.target.value as 'diaria' | 'fixo_viagem')
+                      }
+                      className="odyssey-select text-xs"
+                    >
+                      <option value="diaria">Por diária</option>
+                      <option value="fixo_viagem">Valor fixo por viagem</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-medium text-slate-300 mb-1">
+                      {staffChargeBasis === 'fixo_viagem'
+                        ? 'Valor por viagem'
+                        : 'Valor da diária'}
                     </label>
                     <MoneyInput
                       valueCents={staffDailyRateCents}
                       onChangeCents={setStaffDailyRateCents}
                     />
                   </div>
-                  <div>
-                    <label className="block text-[11px] font-medium text-slate-300 mb-1">
-                      Dias
-                    </label>
-                    <input
-                      type="number"
-                      min={1}
-                      value={staffDays}
-                      onChange={(e) => setStaffDays(Math.max(1, Number(e.target.value) || 1))}
-                      className="odyssey-input font-mono"
-                    />
-                  </div>
+                  {staffChargeBasis === 'diaria' && (
+                    <div>
+                      <label className="block text-[11px] font-medium text-slate-300 mb-1">
+                        Dias
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        value={staffDays}
+                        onChange={(e) => setStaffDays(Math.max(1, Number(e.target.value) || 1))}
+                        className="odyssey-input font-mono"
+                      />
+                    </div>
+                  )}
                   <div>
                     <label className="block text-[11px] font-medium text-slate-300 mb-1">
                       Alimentação
@@ -1143,7 +1210,9 @@ export const ExcursionCalculatorPanel: React.FC<ExcursionCalculatorPanelProps> =
                   Total calculado:{' '}
                   <strong className="text-white">
                     {formatBRL(
-                      staffCount * staffDailyRateCents * staffDays +
+                      staffCount *
+                        staffDailyRateCents *
+                        (staffChargeBasis === 'fixo_viagem' ? 1 : staffDays) +
                         staffMealsCents +
                         staffLodgingCents +
                         staffTransportCents +
@@ -1374,7 +1443,7 @@ export const ExcursionCalculatorPanel: React.FC<ExcursionCalculatorPanelProps> =
             <input
               type="number"
               min={0}
-              max={200}
+              max={999}
               value={customOccupancy}
               onChange={(e) => setCustomOccupancy(Math.max(0, Number(e.target.value) || 0))}
               className="odyssey-input w-20! min-h-8! py-1! px-2.5! font-mono tabular-nums"
@@ -1387,7 +1456,7 @@ export const ExcursionCalculatorPanel: React.FC<ExcursionCalculatorPanelProps> =
             <thead>
               <tr>
                 <th>Cenário</th>
-                <th className="text-right!">Pagantes</th>
+                <th className="text-right!">Pagantes / Não pag.</th>
                 <th className="text-right!">Ocupação</th>
                 <th className="text-right!">Receita</th>
                 <th className="text-right!">Custos totais</th>
@@ -1408,9 +1477,10 @@ export const ExcursionCalculatorPanel: React.FC<ExcursionCalculatorPanelProps> =
                     )}
                   </td>
                   <td className="text-right font-mono tabular-nums text-white">
-                    {sc.payingPassengers}
+                    {sc.payingPassengers} pag.
+                    {sc.nonPayingPassengers > 0 ? ` + ${sc.nonPayingPassengers} n/pag.` : ''}
                     <span className="block text-[10px] text-slate-400">
-                      {sc.seatedPassengers} assentos
+                      {sc.seatedPassengers} assentos ({sc.totalPassengers} a bordo)
                     </span>
                   </td>
                   <td className="text-right font-mono tabular-nums text-slate-300">
@@ -1421,6 +1491,9 @@ export const ExcursionCalculatorPanel: React.FC<ExcursionCalculatorPanelProps> =
                   </td>
                   <td className="text-right font-mono tabular-nums text-slate-300">
                     {formatBRL(sc.totalCostsCents)}
+                    <span className="block text-[10px] text-slate-400">
+                      Taxas: {formatBRL(sc.salePercentageCostsCents)}
+                    </span>
                   </td>
                   <td
                     className={`text-right font-mono font-semibold tabular-nums ${

@@ -53,6 +53,8 @@ export interface OccupancyScenarioResult {
   payingPassengers: number;
   payingAdults: number;
   payingChildren: number;
+  nonPayingPassengers: number;
+  nonPayingSeatedPassengers: number;
   totalPassengers: number;
   seatedPassengers: number;
   occupancyPercent: number;
@@ -70,6 +72,7 @@ export interface OccupancyScenarioResult {
 
 export interface PricingEngineResult {
   operationalCapacity: number;
+  remainingCapacityForPaying: number;
   daysCount: number;
   nightsCount: number;
   minTargetPassengers: number;
@@ -105,6 +108,8 @@ export interface PricingEngineResult {
   suggestedPriceCents: number;
   suggestedChildPriceCents: number;
   suggestedPriceWarning: string | null;
+  capacityAlert: string | null;
+  duplicateFeeWarnings: string[];
 
   breakEvenPassengers: number | null;
   minimumViablePayingPassengers: number | null;
@@ -189,17 +194,19 @@ export function derivePassengerMixFromBookings(
 
 /**
  * Calcula o custo individual de um lancamento estruturado de motorista.
- * Formula: (qtd motoristas * diarias * valor diaria) + extras aplicaveis.
+ * Formula: (qtd motoristas * [diarias ou 1x viagem] * valor unitario) + extras aplicaveis.
  */
 export function calculateDriverCostCents(item: CostItem): number {
   if (!item.driverDetails) {
     return nonNegativeCents(Math.round(item.quantity * item.unitValueCents));
   }
   const d = item.driverDetails;
+  const temporalMultiplier =
+    d.chargeBasis === 'fixo_viagem' ? 1 : nonNegativeCents(d.days);
   const baseDaily =
     nonNegativeCents(d.driverCount) *
     nonNegativeCents(d.dailyRateCents) *
-    nonNegativeCents(d.days);
+    temporalMultiplier;
   const extras =
     nonNegativeCents(d.overtimeCents) +
     nonNegativeCents(d.mealsCents) +
@@ -211,17 +218,19 @@ export function calculateDriverCostCents(item: CostItem): number {
 
 /**
  * Calcula o custo individual de um lancamento estruturado de equipe/funcionario.
- * Formula: (qtd funcionarios * diarias * valor diaria) + extras aplicaveis.
+ * Formula: (qtd funcionarios * [diarias ou 1x viagem] * valor unitario) + extras aplicaveis.
  */
 export function calculateStaffCostCents(item: CostItem): number {
   if (!item.staffDetails) {
     return nonNegativeCents(Math.round(item.quantity * item.unitValueCents));
   }
   const s = item.staffDetails;
+  const temporalMultiplier =
+    s.chargeBasis === 'fixo_viagem' ? 1 : nonNegativeCents(s.days);
   const baseDaily =
     nonNegativeCents(s.staffCount) *
     nonNegativeCents(s.dailyRateCents) *
-    nonNegativeCents(s.days);
+    temporalMultiplier;
   const extras =
     nonNegativeCents(s.mealsCents) +
     nonNegativeCents(s.lodgingCents) +
@@ -418,8 +427,9 @@ function computeScenarioForPayingCount(
     complimentary,
   };
 
-  const seatedPassengers =
-    safePaying + freePassengers + complimentary + babiesWithSeat;
+  const nonPayingSeatedPassengers = freePassengers + complimentary + babiesWithSeat;
+  const nonPayingPassengers = nonPayingSeatedPassengers + babiesLap;
+  const seatedPassengers = safePaying + nonPayingSeatedPassengers;
   const totalPassengers = seatedPassengers + babiesLap;
 
   const adultPrice = nonNegativeCents(pricingConfig.currentSalePriceCents);
@@ -482,6 +492,8 @@ function computeScenarioForPayingCount(
     payingPassengers: safePaying,
     payingAdults,
     payingChildren,
+    nonPayingPassengers,
+    nonPayingSeatedPassengers,
     totalPassengers,
     seatedPassengers,
     occupancyPercent,
@@ -766,11 +778,49 @@ export function evaluateExcursionPricing(input: PricingEvaluationInput): Pricing
     }
   }
 
+  const duplicateFeeWarnings: string[] = [];
+  const pctItems = costs.filter(
+    (c) => c.unitType === 'percentual_venda' && (c.percentageRate ?? 0) > 0
+  );
+  if (pctItems.length > 0) {
+    const norm = (v: string) =>
+      (v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
+    for (const pctItem of pctItems) {
+      const labelNorm = norm(`${pctItem.subcategory} ${pctItem.description}`);
+      if (
+        pricing.salesTaxPercent > 0 &&
+        (labelNorm.includes('impost') || labelNorm.includes('tribut'))
+      ) {
+        duplicateFeeWarnings.push(
+          `Possível duplicidade de imposto: "${pctItem.description}" (${pctItem.percentageRate}%) somado aos ${pricing.salesTaxPercent}% configurados nos parâmetros.`
+        );
+      }
+      if (pricing.cardFeePercent > 0 && labelNorm.includes('cart')) {
+        duplicateFeeWarnings.push(
+          `Possível duplicidade de taxa de cartão: "${pctItem.description}" (${pctItem.percentageRate}%) somado aos ${pricing.cardFeePercent}% configurados nos parâmetros.`
+        );
+      }
+      if (pricing.commissionPercent > 0 && labelNorm.includes('comiss')) {
+        duplicateFeeWarnings.push(
+          `Possível duplicidade de comissão: "${pctItem.description}" (${pctItem.percentageRate}%) somado aos ${pricing.commissionPercent}% configurados nos parâmetros.`
+        );
+      }
+    }
+  }
+
   // Cenarios de ocupacao: primeiro desconta assentos ocupados por nao pagantes, depois preenche pagantes
   const remainingCapacityForPaying = Math.max(
     0,
     operationalCapacity - nonPayingSeatOccupants
   );
+
+  const capacityAlert =
+    minTarget > remainingCapacityForPaying
+      ? operationalCapacity === 0
+        ? `A meta mínima (${minTarget} pagantes) exige assentos, mas a capacidade operacional atual do veículo é 0.`
+        : `A meta mínima (${minTarget} pagantes) supera os ${remainingCapacityForPaying} assentos disponíveis para pagantes (capacidade operacional de ${operationalCapacity}, descontando ${nonPayingSeatOccupants} não pagantes com assento).`
+      : null;
 
   const payingForRatio = (ratio: number): number => {
     if (operationalCapacity <= 0) return 0;
@@ -833,6 +883,7 @@ export function evaluateExcursionPricing(input: PricingEvaluationInput): Pricing
 
   return {
     operationalCapacity,
+    remainingCapacityForPaying,
     daysCount,
     nightsCount: safeNights,
     minTargetPassengers: minTarget,
@@ -863,6 +914,8 @@ export function evaluateExcursionPricing(input: PricingEvaluationInput): Pricing
     suggestedPriceCents,
     suggestedChildPriceCents,
     suggestedPriceWarning,
+    capacityAlert,
+    duplicateFeeWarnings,
     breakEvenPassengers,
     minimumViablePayingPassengers: breakEvenPassengers,
     scenarios,

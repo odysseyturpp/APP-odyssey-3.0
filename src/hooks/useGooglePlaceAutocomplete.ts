@@ -36,6 +36,7 @@ export function useGooglePlaceAutocomplete(
   const sessionTokenRef =
     useRef<google.maps.places.AutocompleteSessionToken | null>(null);
   const lastFetchedKeyRef = useRef<string | null>(null);
+  const requestSeqRef = useRef(0);
   const requestOptionsRef = useRef(requestOptions);
 
   useEffect(() => {
@@ -54,11 +55,13 @@ export function useGooglePlaceAutocomplete(
 
   useEffect(() => {
     if (!enabled || !placesLib) {
+      requestSeqRef.current++;
       setIsLoading(false);
       return;
     }
 
     if (trimmed.length < 2) {
+      requestSeqRef.current++;
       lastFetchedKeyRef.current = null;
       setSuggestions((prev) => (prev.length > 0 ? [] : prev));
       setError(null);
@@ -71,9 +74,10 @@ export function useGooglePlaceAutocomplete(
 
     let cancelled = false;
     let completed = false;
+    const seq = ++requestSeqRef.current;
 
     const timerId = window.setTimeout(() => {
-      if (cancelled) return;
+      if (cancelled || requestSeqRef.current !== seq) return;
       lastFetchedKeyRef.current = requestKey;
 
       const {AutocompleteSessionToken, AutocompleteSuggestion} = placesLib;
@@ -92,13 +96,13 @@ export function useGooglePlaceAutocomplete(
 
       AutocompleteSuggestion.fetchAutocompleteSuggestions(request)
         .then((res) => {
-          if (cancelled) return;
+          if (cancelled || requestSeqRef.current !== seq) return;
           completed = true;
           setSuggestions(res.suggestions ?? []);
           setIsLoading(false);
         })
         .catch((err: unknown) => {
-          if (cancelled) return;
+          if (cancelled || requestSeqRef.current !== seq) return;
           completed = true;
           setSuggestions([]);
           setIsLoading(false);
@@ -112,6 +116,7 @@ export function useGooglePlaceAutocomplete(
 
     return () => {
       cancelled = true;
+      requestSeqRef.current++;
       window.clearTimeout(timerId);
       if (!completed) {
         if (lastFetchedKeyRef.current === requestKey) {
@@ -123,12 +128,14 @@ export function useGooglePlaceAutocomplete(
   }, [enabled, placesLib, trimmed, optionsKey, retryCount]);
 
   const retry = useCallback(() => {
+    requestSeqRef.current++;
     lastFetchedKeyRef.current = null;
     setError(null);
     setRetryCount((c) => c + 1);
   }, []);
 
   const resetSession = useCallback(() => {
+    requestSeqRef.current++;
     sessionTokenRef.current = null;
     lastFetchedKeyRef.current = null;
     setError(null);

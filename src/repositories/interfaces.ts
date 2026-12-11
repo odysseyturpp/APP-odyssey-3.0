@@ -58,4 +58,5 @@ export interface RepositoryContainer {
   clients: IClientRepository;
   reservations: IReservationRepository;
   payments: IPaymentRepository;
+  runAtomic?<T>(operation: (repos: RepositoryContainer) => Promise<T>): Promise<T>;
 }

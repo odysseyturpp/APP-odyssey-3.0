@@ -71,24 +71,33 @@ const GooglePlacesBridge: React.FC<GooglePlacesBridgeProps> = ({
   return null;
 };
 
-function parseGooglePlaceToDestination(
-  place: google.maps.places.Place,
-  fallbackLabel: string
+export function parseGooglePlaceToDestination(
+  place: Pick<google.maps.places.Place, 'id' | 'displayName' | 'location' | 'addressComponents'>,
+  fallbackLabel: string,
+  mode: GeocodingSearchMode = 'city'
 ): DestinationLocation {
   const components = place.addressComponents ?? [];
   const findComp = (type: string) =>
     components.find((c) => c.types.includes(type));
 
   const localityComp =
-    findComp('locality') || findComp('administrative_area_level_2');
+    findComp('locality') ||
+    findComp('postal_town') ||
+    findComp('administrative_area_level_2');
   const stateComp = findComp('administrative_area_level_1');
   const countryComp = findComp('country');
 
-  const name = (place.displayName || localityComp?.longText || fallbackLabel).trim();
-  const city = (localityComp?.longText || name).trim();
+  const rawDisplay = (place.displayName || '').trim();
+  const cityText = (localityComp?.longText || '').trim();
+  const name = (
+    mode === 'city'
+      ? cityText || rawDisplay || fallbackLabel
+      : rawDisplay || cityText || fallbackLabel
+  ).trim();
+  const city = (cityText || (mode === 'city' ? name : '')).trim();
   const state = (stateComp?.longText || '').trim();
   const country = (countryComp?.longText || '').trim();
-  const countryCode = countryComp?.shortText?.toUpperCase();
+  const countryCode = countryComp?.shortText?.trim().toUpperCase() || undefined;
   const stateCode =
     (stateComp?.shortText && stateComp.shortText.length <= 4
       ? stateComp.shortText.toUpperCase()
@@ -102,19 +111,26 @@ function parseGooglePlaceToDestination(
     country,
   });
 
-  const loc = place.location;
+  const loc = place.location as
+    | { lat?: (() => number) | number; lng?: (() => number) | number }
+    | null
+    | undefined;
+  const rawLat = typeof loc?.lat === 'function' ? loc.lat() : loc?.lat;
+  const rawLng = typeof loc?.lng === 'function' ? loc.lng() : loc?.lng;
+  const lat = typeof rawLat === 'number' && Number.isFinite(rawLat) ? rawLat : undefined;
+  const lon = typeof rawLng === 'number' && Number.isFinite(rawLng) ? rawLng : undefined;
 
   return {
     id: place.id ? `gmp_${place.id}` : `gmp_${Date.now()}`,
     name,
-    city,
+    city: city || name,
     state,
     stateCode,
     country,
     countryCode,
     displayName,
-    lat: loc ? loc.lat() : undefined,
-    lon: loc ? loc.lng() : undefined,
+    lat,
+    lon,
     isManual: false,
   };
 }
@@ -157,6 +173,8 @@ export const DestinationAutocomplete: React.FC<DestinationAutocompleteProps> = (
   const [selectingGooglePlace, setSelectingGooglePlace] = useState(false);
 
   const abortRef = useRef<AbortController | null>(null);
+  const photonSeqRef = useRef(0);
+  const googleSelectSeqRef = useRef(0);
   const containerRef = useRef<HTMLDivElement>(null);
   const prevValueDisplayRef = useRef<string | undefined>(value?.displayName);
 
@@ -195,11 +213,14 @@ export const DestinationAutocomplete: React.FC<DestinationAutocompleteProps> = (
   useEffect(() => {
     const trimmed = query.trim();
     if (!shouldSearchActive || useGoogleActive) {
+      photonSeqRef.current++;
+      abortRef.current?.abort();
       setPhotonSuggestions([]);
       setPhotonLoading(false);
       return;
     }
 
+    const seq = ++photonSeqRef.current;
     const timer = setTimeout(async () => {
       abortRef.current?.abort();
       const controller = new AbortController();
@@ -213,7 +234,7 @@ export const DestinationAutocomplete: React.FC<DestinationAutocompleteProps> = (
         controller.signal,
         mode
       );
-      if (!controller.signal.aborted) {
+      if (!controller.signal.aborted && photonSeqRef.current === seq) {
         setPhotonSuggestions(res.locations);
         setServiceError(res.error || null);
         setPhotonLoading(false);
@@ -221,6 +242,7 @@ export const DestinationAutocomplete: React.FC<DestinationAutocompleteProps> = (
     }, 350);
 
     return () => {
+      photonSeqRef.current++;
       clearTimeout(timer);
       abortRef.current?.abort();
     };
@@ -237,19 +259,23 @@ export const DestinationAutocomplete: React.FC<DestinationAutocompleteProps> = (
     suggestion: google.maps.places.AutocompleteSuggestion
   ) => {
     if (!suggestion.placePrediction) return;
+    const selectSeq = ++googleSelectSeqRef.current;
     setSelectingGooglePlace(true);
     try {
       const place = suggestion.placePrediction.toPlace();
       await place.fetchFields({
         fields: ['id', 'displayName', 'formattedAddress', 'location', 'addressComponents'],
       });
+      if (googleSelectSeqRef.current !== selectSeq) return;
       const loc = parseGooglePlaceToDestination(
         place,
-        suggestion.placePrediction.text?.text || query.trim()
+        suggestion.placePrediction.text?.text || query.trim(),
+        mode
       );
       googleState.resetSession();
       handleChooseSuggestion(loc);
     } catch (err) {
+      if (googleSelectSeqRef.current !== selectSeq) return;
       if (isGmpQuotaError(err)) {
         notifyGmpQuotaExceeded();
       }
@@ -258,7 +284,9 @@ export const DestinationAutocomplete: React.FC<DestinationAutocompleteProps> = (
       );
       console.error('Place detail fetch failed:', err);
     } finally {
-      setSelectingGooglePlace(false);
+      if (googleSelectSeqRef.current === selectSeq) {
+        setSelectingGooglePlace(false);
+      }
     }
   };
 
@@ -309,6 +337,8 @@ export const DestinationAutocomplete: React.FC<DestinationAutocompleteProps> = (
           onFocus={() => setDropdownOpen(true)}
           onChange={(e) => {
             const next = e.target.value;
+            googleSelectSeqRef.current++;
+            setSelectingGooglePlace(false);
             setQuery(next);
             setDropdownOpen(true);
             if (value && next !== value.displayName) {
@@ -324,6 +354,10 @@ export const DestinationAutocomplete: React.FC<DestinationAutocompleteProps> = (
             <button
               type="button"
               onClick={() => {
+                googleSelectSeqRef.current++;
+                photonSeqRef.current++;
+                abortRef.current?.abort();
+                setSelectingGooglePlace(false);
                 setQuery('');
                 onSelect(null);
                 setPhotonSuggestions([]);
@@ -430,8 +464,10 @@ export const DestinationAutocomplete: React.FC<DestinationAutocompleteProps> = (
               (!useGoogleActive && photonSuggestions.length === 0)) &&
             !serviceError &&
             query.trim().length >= 2 && (
-              <div className="px-3.5 py-2.5 text-xs text-slate-400">
-                Nenhuma sugestão encontrada para "{query.trim()}".
+              <div className="px-3.5 py-2.5 text-xs text-slate-300">
+                {mode === 'city'
+                  ? `Nenhuma cidade confiável encontrada para "${query.trim()}". Use "Inserir manualmente" abaixo.`
+                  : `Nenhuma localidade encontrada para "${query.trim()}". Use "Inserir manualmente" abaixo.`}
               </div>
             )}
 

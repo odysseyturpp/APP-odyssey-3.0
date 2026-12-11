@@ -1,5 +1,6 @@
-import React, {useCallback, useEffect, useState} from 'react';
+import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {APIProvider} from '@vis.gl/react-google-maps';
+import {AlertTriangle, Download, RotateCcw, Trash2, Upload} from 'lucide-react';
 import {AppRoute} from './types/domain';
 import {ToastProvider} from './components/ui/Feedback';
 import {AppShell} from './components/layout/AppShell';
@@ -14,6 +15,7 @@ import {
 import {ExcursionWizardModal} from './components/excursions/ExcursionWizardModal';
 import {GoogleMapsAvailabilityContext} from './lib/googleMapsContext';
 import {GMP_QUOTA_EVENT} from './lib/googleMapsQuota';
+import {defaultDatabase} from './repositories/localStorageDb';
 
 const GOOGLE_MAPS_API_KEY =
   (import.meta.env.VITE_GOOGLE_MAPS_API_KEY as string | undefined)?.trim() || '';
@@ -24,6 +26,9 @@ export default function App() {
   const [selectedExcursionId, setSelectedExcursionId] = useState<string | null>(null);
   const [refreshToken, setRefreshToken] = useState(0);
   const [quotaExceeded, setQuotaExceeded] = useState(false);
+  const [recoveryError, setRecoveryError] = useState<string | null>(null);
+  const [confirmReset, setConfirmReset] = useState(false);
+  const recoveryFileRef = useRef<HTMLInputElement | null>(null);
 
   const [wizardOpen, setWizardOpen] = useState(false);
   const [wizardEditingId, setWizardEditingId] = useState<string | null>(null);
@@ -44,6 +49,63 @@ export default function App() {
   const bumpRefresh = useCallback(() => {
     setRefreshToken((t) => t + 1);
   }, []);
+
+  const storageHealth = useMemo(() => {
+    void refreshToken;
+    return defaultDatabase.inspectHealth();
+  }, [refreshToken]);
+
+  const handleDownloadRawCorrupted = () => {
+    const raw = defaultDatabase.getRawPayload() || '';
+    const blob = new Blob([raw], {type: 'text/plain;charset=utf-8'});
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `odyssey-tur-raw-recovery-${new Date().toISOString().slice(0, 10)}.txt`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  };
+
+  const handleRestoreAutoBackup = () => {
+    setRecoveryError(null);
+    try {
+      defaultDatabase.restoreLastGoodBackup();
+      setConfirmReset(false);
+      bumpRefresh();
+    } catch (err) {
+      setRecoveryError(
+        err instanceof Error ? err.message : 'Falha ao restaurar backup automático.'
+      );
+    }
+  };
+
+  const handleImportRecoveryJson = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setRecoveryError(null);
+    try {
+      const content = await file.text();
+      defaultDatabase.importBackupJson(content);
+      setConfirmReset(false);
+      bumpRefresh();
+    } catch (err) {
+      setRecoveryError(
+        err instanceof Error ? err.message : 'Arquivo de backup inválido.'
+      );
+    }
+  };
+
+  const handleConfirmResetCorrupted = () => {
+    setRecoveryError(null);
+    defaultDatabase.resetCorruptedDatabase();
+    setConfirmReset(false);
+    bumpRefresh();
+  };
 
   const openNewExcursion = (prefilledDate?: string) => {
     setWizardEditingId(null);
@@ -143,8 +205,10 @@ export default function App() {
         breadcrumbs={headerMeta.breadcrumbs}
         refreshToken={refreshToken}
         onSearchSelectExcursion={openExcursionDetail}
+        onDataChanged={bumpRefresh}
         primaryAction={
-          route === 'dashboard' || route === 'excursoes'
+          storageHealth.healthy &&
+          (route === 'dashboard' || route === 'excursoes')
             ? {label: 'Nova excursão', onClick: () => openNewExcursion()}
             : undefined
         }
@@ -155,53 +219,152 @@ export default function App() {
           }
         }}
       >
-        {route === 'dashboard' && (
-          <DashboardPage
-            refreshToken={refreshToken}
-            onOpenExcursion={openExcursionDetail}
-            onNewExcursion={openNewExcursion}
-            onGoToExcursions={() => setRoute('excursoes')}
-          />
+        {!storageHealth.healthy ? (
+          <section className="content-band border-red-400/35! bg-red-950/25! p-6 space-y-4">
+            <div className="flex items-start gap-3">
+              <AlertTriangle className="w-6 h-6 text-red-400 shrink-0 mt-0.5" />
+              <div className="space-y-1">
+                <h2 className="font-display text-base font-semibold text-white">
+                  Proteção de dados ativada: armazenamento local corrompido
+                </h2>
+                <p className="text-xs text-slate-300 leading-relaxed">
+                  Os dados originais no navegador foram preservados e não serão
+                  sobrescritos automaticamente. Escolha uma ação segura abaixo:
+                </p>
+                {storageHealth.errorMessage && (
+                  <p className="text-xs font-mono text-red-200 bg-red-500/10 border border-red-400/25 rounded-lg p-2.5 mt-2">
+                    {storageHealth.errorMessage}
+                  </p>
+                )}
+              </div>
+            </div>
+
+            {recoveryError && (
+              <p className="text-xs text-red-200 bg-red-500/15 border border-red-400/30 rounded-lg p-2.5">
+                {recoveryError}
+              </p>
+            )}
+
+            <div className="flex flex-wrap gap-2.5 pt-1">
+              {storageHealth.hasBackupData && (
+                <button
+                  type="button"
+                  onClick={handleRestoreAutoBackup}
+                  className="odyssey-btn-primary h-9 px-3.5 text-xs"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  Restaurar último backup automático
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={handleDownloadRawCorrupted}
+                className="odyssey-btn-outline h-9 px-3.5 text-xs"
+              >
+                <Download className="w-3.5 h-3.5 text-sky-400" />
+                Baixar conteúdo bruto (.txt)
+              </button>
+
+              <button
+                type="button"
+                onClick={() => recoveryFileRef.current?.click()}
+                className="odyssey-btn-outline h-9 px-3.5 text-xs"
+              >
+                <Upload className="w-3.5 h-3.5 text-emerald-400" />
+                Importar backup (.json)
+              </button>
+              <input
+                ref={recoveryFileRef}
+                type="file"
+                accept=".json,application/json"
+                onChange={handleImportRecoveryJson}
+                className="hidden"
+              />
+
+              {!confirmReset ? (
+                <button
+                  type="button"
+                  onClick={() => setConfirmReset(true)}
+                  className="odyssey-btn-danger h-9 px-3.5 text-xs"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  Reiniciar base limpa
+                </button>
+              ) : (
+                <div className="inline-flex items-center gap-2 bg-red-500/15 border border-red-400/30 rounded-lg px-3 py-1.5">
+                  <span className="text-xs text-red-200">
+                    Confirmar limpeza da chave primária?
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleConfirmResetCorrupted}
+                    className="odyssey-btn-danger h-7 px-2.5 text-xs"
+                  >
+                    Sim, limpar
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmReset(false)}
+                    className="odyssey-btn-outline h-7 px-2.5 text-xs"
+                  >
+                    Cancelar
+                  </button>
+                </div>
+              )}
+            </div>
+          </section>
+        ) : (
+          <>
+            {route === 'dashboard' && (
+              <DashboardPage
+                refreshToken={refreshToken}
+                onOpenExcursion={openExcursionDetail}
+                onNewExcursion={openNewExcursion}
+                onGoToExcursions={() => setRoute('excursoes')}
+              />
+            )}
+
+            {route === 'excursoes' && (
+              <ExcursionsPage
+                refreshToken={refreshToken}
+                onOpenExcursion={openExcursionDetail}
+                onNewExcursion={openNewExcursion}
+              />
+            )}
+
+            {route === 'excursao-detalhe' && selectedExcursionId && (
+              <ExcursionDetailPage
+                excursionId={selectedExcursionId}
+                refreshToken={refreshToken}
+                onBack={() => setRoute('excursoes')}
+                onEditExcursion={openEditExcursion}
+                onDataChanged={bumpRefresh}
+              />
+            )}
+
+            {route === 'pacotes' && <PackagesFuturePage />}
+
+            {route === 'clientes' && <ClientsDirectoryPage />}
+
+            {route === 'financeiro' && (
+              <FinanceFuturePage onGoToExcursions={() => setRoute('excursoes')} />
+            )}
+
+            <ExcursionWizardModal
+              open={wizardOpen}
+              editingExcursionId={wizardEditingId}
+              prefilledDate={wizardPrefilledDate}
+              onClose={() => setWizardOpen(false)}
+              onCompleted={(excursionId) => {
+                setWizardOpen(false);
+                bumpRefresh();
+                openExcursionDetail(excursionId);
+              }}
+              onDataChanged={bumpRefresh}
+            />
+          </>
         )}
-
-        {route === 'excursoes' && (
-          <ExcursionsPage
-            refreshToken={refreshToken}
-            onOpenExcursion={openExcursionDetail}
-            onNewExcursion={openNewExcursion}
-          />
-        )}
-
-        {route === 'excursao-detalhe' && selectedExcursionId && (
-          <ExcursionDetailPage
-            excursionId={selectedExcursionId}
-            refreshToken={refreshToken}
-            onBack={() => setRoute('excursoes')}
-            onEditExcursion={openEditExcursion}
-            onDataChanged={bumpRefresh}
-          />
-        )}
-
-        {route === 'pacotes' && <PackagesFuturePage />}
-
-        {route === 'clientes' && <ClientsDirectoryPage />}
-
-        {route === 'financeiro' && (
-          <FinanceFuturePage onGoToExcursions={() => setRoute('excursoes')} />
-        )}
-
-        <ExcursionWizardModal
-          open={wizardOpen}
-          editingExcursionId={wizardEditingId}
-          prefilledDate={wizardPrefilledDate}
-          onClose={() => setWizardOpen(false)}
-          onCompleted={(excursionId) => {
-            setWizardOpen(false);
-            bumpRefresh();
-            openExcursionDetail(excursionId);
-          }}
-          onDataChanged={bumpRefresh}
-        />
       </AppShell>
     </ToastProvider>
   );

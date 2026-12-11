@@ -50,6 +50,7 @@ export interface DashboardSnapshot {
   contractedSalesTotalCents: number;
   receivedTotalCents: number;
   pendingReceivablesTotalCents: number;
+  pendingRefundsTotalCents: number;
   upcomingExcursions: ExcursionOverviewItem[];
   calendarExcursions: ExcursionOverviewItem[];
   alerts: OperationalAlert[];
@@ -181,6 +182,7 @@ export class ExcursionService {
     let contractedSalesTotalCents = 0;
     let receivedTotalCents = 0;
     let pendingReceivablesTotalCents = 0;
+    let pendingRefundsTotalCents = 0;
 
     const upcomingExcursions: ExcursionOverviewItem[] = [];
     const calendarExcursions: ExcursionOverviewItem[] = [];
@@ -192,6 +194,7 @@ export class ExcursionService {
       if (computedStatus === 'cancelada') {
         cancelledCount++;
         receivedTotalCents += financial.receivedCents;
+        pendingRefundsTotalCents += financial.pendingRefundsCents;
         continue;
       }
 
@@ -214,6 +217,7 @@ export class ExcursionService {
       contractedSalesTotalCents += financial.contractedRevenueCents;
       receivedTotalCents += financial.receivedCents;
       pendingReceivablesTotalCents += financial.pendingCents;
+      pendingRefundsTotalCents += financial.pendingRefundsCents;
 
       // Geracao de alertas operacionais reais
       const displayName =
@@ -302,6 +306,7 @@ export class ExcursionService {
       contractedSalesTotalCents,
       receivedTotalCents,
       pendingReceivablesTotalCents,
+      pendingRefundsTotalCents,
       upcomingExcursions,
       calendarExcursions,
       alerts,
@@ -484,8 +489,15 @@ export class ExcursionService {
       return { deleted: false, error: guard.reason };
     }
 
-    await this.repos.costs.deleteByExcursionId(excursionId);
-    await this.repos.excursions.delete(excursionId);
+    if (this.repos.runAtomic) {
+      await this.repos.runAtomic(async (repos) => {
+        await repos.costs.deleteByExcursionId(excursionId);
+        await repos.excursions.delete(excursionId);
+      });
+    } else {
+      await this.repos.costs.deleteByExcursionId(excursionId);
+      await this.repos.excursions.delete(excursionId);
+    }
     return { deleted: true };
   }
 

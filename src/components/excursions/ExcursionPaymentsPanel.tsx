@@ -351,7 +351,8 @@ export const ExcursionPaymentsPanel: React.FC<ExcursionPaymentsPanelProps> = ({
                     </td>
                     <td className="text-right whitespace-nowrap space-x-2 pr-0!">
                       {s.remainingBalanceCents > 0 &&
-                        s.reservation.status !== 'cancelada' && (
+                        s.reservation.status !== 'cancelada' &&
+                        s.reservation.status !== 'lista_espera' && (
                           <button
                             type="button"
                             onClick={() => openQuickTx(s, 'pagamento')}
