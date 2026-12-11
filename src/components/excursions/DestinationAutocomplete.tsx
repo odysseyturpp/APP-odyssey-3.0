@@ -301,7 +301,7 @@ export const DestinationAutocomplete: React.FC<DestinationAutocompleteProps> = (
       )}
 
       <div className="relative">
-        <MapPin className="w-4 h-4 text-sky-400/80 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+        <MapPin className="w-4 h-4 text-sky-400/80 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
         <input
           type="text"
           value={query}
@@ -315,7 +315,7 @@ export const DestinationAutocomplete: React.FC<DestinationAutocompleteProps> = (
               onSelect(null);
             }
           }}
-          className={`odyssey-input pl-9 pr-9 ${error ? 'border-red-400/70' : ''}`}
+          className={`odyssey-input pl-10 pr-10 ${error ? 'border-red-400/70' : ''}`}
         />
         {loading ? (
           <Loader2 className="w-4 h-4 text-sky-400 animate-spin absolute right-3 top-1/2 -translate-y-1/2" />

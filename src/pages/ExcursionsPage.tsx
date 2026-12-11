@@ -171,13 +171,13 @@ export const ExcursionsPage: React.FC<ExcursionsPageProps> = ({
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div className="flex flex-1 flex-wrap items-center gap-3">
             <div className="relative flex-1 min-w-[230px] max-w-md">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="search"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Pesquisar excursão, destino ou viação..."
-                className="odyssey-input pl-9"
+                className="odyssey-input pl-10"
               />
             </div>
 

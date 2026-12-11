@@ -270,13 +270,13 @@ export const ClientsDirectoryPage: React.FC = () => {
 
       <section className="content-band space-y-4">
         <div className="relative max-w-sm">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="search"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Buscar por nome, CPF, telefone ou e-mail..."
-            className="odyssey-input pl-9"
+            className="odyssey-input pl-10"
           />
         </div>
 

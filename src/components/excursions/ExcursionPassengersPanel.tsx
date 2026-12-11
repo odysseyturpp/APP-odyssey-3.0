@@ -546,7 +546,7 @@ export const ExcursionPassengersPanel: React.FC<ExcursionPassengersPanelProps> =
               </div>
 
               <div className="relative">
-                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   type="text"
                   value={clientSearch}
@@ -557,7 +557,7 @@ export const ExcursionPassengersPanel: React.FC<ExcursionPassengersPanelProps> =
                     }
                   }}
                   placeholder="Buscar cliente por nome ou CPF..."
-                  className="odyssey-input pl-9!"
+                  className="odyssey-input pl-10"
                 />
               </div>
 
@@ -913,13 +913,13 @@ export const ExcursionPassengersPanel: React.FC<ExcursionPassengersPanelProps> =
       <section className="content-band space-y-4">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-2 border-b border-white/10">
           <div className="relative max-w-sm w-full">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Buscar passageiro, CPF ou responsável..."
-              className="odyssey-input pl-9!"
+              className="odyssey-input pl-10"
             />
           </div>
 

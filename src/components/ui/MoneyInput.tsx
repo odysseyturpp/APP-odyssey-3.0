@@ -53,7 +53,7 @@ export const MoneyInput: React.FC<MoneyInputProps> = ({
           setText(val);
           onChangeCents(parseBRLToCents(val));
         }}
-        className="odyssey-input pl-9 pr-3 font-mono tabular-nums"
+        className="odyssey-input pl-10 pr-3 font-mono tabular-nums"
       />
     </div>
   );

@@ -126,6 +126,7 @@
   }
 }
 
+@layer components {
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }
@@ -2113,6 +2114,7 @@ progress::-moz-progress-bar {
     gap: 10px;
   }
   .page-footer { flex-direction: column; gap: 6px; text-align: center; }
+}
 }
 
 @media (prefers-reduced-motion: no-preference) {
