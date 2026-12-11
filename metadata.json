@@ -1,0 +1,6 @@
+{
+  "name": "Odyssey Tur",
+  "description": "Sistema de gestão operacional e financeira de excursões da agência de viagens Odyssey Tur.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
