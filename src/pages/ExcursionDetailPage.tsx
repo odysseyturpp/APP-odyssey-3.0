@@ -2,10 +2,18 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   ArrowLeft,
   Ban,
+  Bus,
+  Calculator,
+  Calendar,
+  Compass,
   Edit2,
+  LayoutDashboard,
   MapPin,
   RotateCcw,
   Trash2,
+  TrendingUp,
+  Users,
+  Wallet,
 } from 'lucide-react';
 import {
   defaultExcursionService,
@@ -18,6 +26,7 @@ import { ConfirmDialog, ExcursionStatusLabel, useToast } from '../components/ui/
 import { ExcursionCalculatorPanel } from '../components/excursions/ExcursionCalculatorPanel';
 import { ExcursionPassengersPanel } from '../components/excursions/ExcursionPassengersPanel';
 import { ExcursionPaymentsPanel } from '../components/excursions/ExcursionPaymentsPanel';
+import { ExcursionMapCard } from '../components/excursions/ExcursionMapCard';
 
 interface ExcursionDetailPageProps {
   excursionId: string;
@@ -64,7 +73,7 @@ export const ExcursionDetailPage: React.FC<ExcursionDetailPageProps> = ({
 
   if (loading) {
     return (
-      <div className="bg-white border border-slate-200 rounded-xl p-8 text-sm text-slate-500">
+      <div className="content-band text-sm text-slate-400">
         Carregando dados da excursão...
       </div>
     );
@@ -72,12 +81,12 @@ export const ExcursionDetailPage: React.FC<ExcursionDetailPageProps> = ({
 
   if (!bundle) {
     return (
-      <div className="bg-white border border-slate-200 rounded-xl p-8 text-center">
-        <p className="text-sm font-medium text-slate-800">Excursão não encontrada.</p>
+      <div className="content-band text-center py-10">
+        <p className="text-sm font-medium text-white">Excursão não encontrada.</p>
         <button
           type="button"
           onClick={onBack}
-          className="mt-3 px-4 py-2 bg-[#0B3B60] text-white text-xs font-medium rounded-lg"
+          className="mt-4 odyssey-btn-primary h-9 px-4 text-xs"
         >
           Voltar para Excursões
         </button>
@@ -87,6 +96,19 @@ export const ExcursionDetailPage: React.FC<ExcursionDetailPageProps> = ({
 
   const { excursion, computedStatus, costs, pricing, occupancy, financial, participantSummaries } =
     bundle;
+
+  const allocatedSeats = occupancy.confirmedSeatsCount + occupancy.pendingSeatsCount;
+  const occupancyPct =
+    occupancy.operationalCapacity > 0
+      ? Math.min(100, Math.round((allocatedSeats / occupancy.operationalCapacity) * 100))
+      : 0;
+  const receivedPct =
+    financial.contractedRevenueCents > 0
+      ? Math.min(
+          100,
+          Math.round((financial.receivedCents / financial.contractedRevenueCents) * 100)
+        )
+      : 0;
 
   const handleCancelExcursion = async (reason?: string) => {
     setCancelDialogOpen(false);
@@ -130,218 +152,269 @@ export const ExcursionDetailPage: React.FC<ExcursionDetailPageProps> = ({
     onBack();
   };
 
+  const tabsMeta: Array<{
+    key: DetailTab;
+    label: string;
+    icon: React.ComponentType<{ className?: string }>;
+  }> = [
+    { key: 'visao_geral', label: 'Visão geral', icon: LayoutDashboard },
+    { key: 'calculadora', label: 'Calculadora', icon: Calculator },
+    {
+      key: 'passageiros',
+      label: `Passageiros (${participantSummaries.length})`,
+      icon: Users,
+    },
+    { key: 'pagamentos', label: 'Pagamentos', icon: Wallet },
+  ];
+
   return (
     <div className="space-y-6">
-      {/* Cabecalho da Excursao */}
-      <div className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div className="space-y-1.5 min-w-0">
-          <button
-            type="button"
-            onClick={onBack}
-            className="inline-flex items-center gap-1 text-xs font-medium text-slate-500 hover:text-[#0B3B60]"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            Voltar para Excursões
-          </button>
-
-          <div className="flex flex-wrap items-center gap-3">
-            <h2 className="font-display text-xl font-bold text-[#0B1F33]">
-              {excursion.name}
-            </h2>
-            <ExcursionStatusLabel status={computedStatus} />
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
-            <span className="inline-flex items-center gap-1">
-              <MapPin className="w-3.5 h-3.5 text-[#0B3B60]" />
-              {excursion.primaryDestination?.displayName || 'Destino não informado'}
-            </span>
-            <span aria-hidden="true">·</span>
-            <span className="font-mono tabular-nums">
-              {formatDateBR(excursion.departureDate)} {excursion.departureTime} até{' '}
-              {formatDateBR(excursion.returnDate)} {excursion.returnTime}
-            </span>
-            <span aria-hidden="true">·</span>
-            <span>
-              {formatDurationLabel(
-                excursion.departureDate,
-                excursion.departureTime,
-                excursion.returnDate,
-                excursion.returnTime,
-                excursion.nightsCount
-              )}
-            </span>
-          </div>
-
-          {excursion.status === 'cancelada' && excursion.cancellationReason && (
-            <p className="text-xs text-red-700 pt-1">
-              Motivo do cancelamento: {excursion.cancellationReason}
-            </p>
-          )}
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={() => onEditExcursion(excursion.id)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50"
-          >
-            <Edit2 className="w-3.5 h-3.5" />
-            Editar excursão
-          </button>
-
-          {excursion.status === 'cancelada' ? (
+      {/* Cabeçalho da Excursão */}
+      <section className="content-band space-y-4">
+        <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4">
+          <div className="space-y-2 min-w-0">
             <button
               type="button"
-              onClick={handleReactivate}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-[#0B3B60] bg-[#E6F0F8] rounded-lg hover:bg-[#d7e8f5]"
+              onClick={onBack}
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-400 hover:text-sky-300 transition-colors"
             >
-              <RotateCcw className="w-3.5 h-3.5" />
-              Reativar
+              <ArrowLeft className="w-3.5 h-3.5" />
+              Voltar para Excursões
             </button>
-          ) : (
+
+            <div className="flex flex-wrap items-center gap-3">
+              <h2 className="font-display text-xl md:text-2xl font-bold text-white tracking-tight">
+                {excursion.name}
+              </h2>
+              <ExcursionStatusLabel status={computedStatus} />
+            </div>
+
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-slate-300">
+              <span className="inline-flex items-center gap-1.5 font-medium text-white">
+                <MapPin className="w-3.5 h-3.5 text-sky-400" />
+                {excursion.primaryDestination?.displayName || 'Destino não informado'}
+              </span>
+              <span className="inline-flex items-center gap-1.5 font-mono tabular-nums text-slate-300">
+                <Calendar className="w-3.5 h-3.5 text-sky-400/80" />
+                {formatDateBR(excursion.departureDate)} {excursion.departureTime} até{' '}
+                {formatDateBR(excursion.returnDate)} {excursion.returnTime}
+              </span>
+              <span className="inline-flex items-center gap-1.5 text-slate-300">
+                <Bus className="w-3.5 h-3.5 text-sky-400/80" />
+                {TRANSPORT_LABELS[excursion.transport.type] || 'Veículo'} ·{' '}
+                {formatDurationLabel(
+                  excursion.departureDate,
+                  excursion.departureTime,
+                  excursion.returnDate,
+                  excursion.returnTime,
+                  excursion.nightsCount
+                )}
+              </span>
+            </div>
+
+            {excursion.status === 'cancelada' && excursion.cancellationReason && (
+              <div className="mt-2 px-3 py-2 bg-red-500/15 border border-red-400/30 rounded-lg text-xs text-red-300">
+                <strong>Motivo do cancelamento:</strong> {excursion.cancellationReason}
+              </div>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
             <button
               type="button"
-              onClick={() => setCancelDialogOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-amber-800 bg-amber-50 border border-amber-200 rounded-lg hover:bg-amber-100"
+              onClick={() => onEditExcursion(excursion.id)}
+              className="odyssey-btn-outline h-9 px-3.5 text-xs"
             >
-              <Ban className="w-3.5 h-3.5" />
-              Cancelar excursão
+              <Edit2 className="w-3.5 h-3.5 text-sky-400" />
+              Editar excursão
             </button>
-          )}
 
-          <button
-            type="button"
-            onClick={() => setDeleteDialogOpen(true)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-red-700 bg-white border border-red-200 rounded-lg hover:bg-red-50"
-          >
-            <Trash2 className="w-3.5 h-3.5" />
-            Excluir
-          </button>
+            {excursion.status === 'cancelada' ? (
+              <button
+                type="button"
+                onClick={handleReactivate}
+                className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-medium text-sky-200 bg-sky-500/20 border border-sky-400/30 rounded-lg hover:bg-sky-500/30 transition-colors"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                Reativar
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setCancelDialogOpen(true)}
+                className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-medium text-amber-300 bg-amber-500/15 border border-amber-400/30 rounded-lg hover:bg-amber-500/25 transition-colors"
+              >
+                <Ban className="w-3.5 h-3.5" />
+                Cancelar
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setDeleteDialogOpen(true)}
+              className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-medium text-red-300 bg-red-500/10 border border-red-400/25 rounded-lg hover:bg-red-500/20 transition-colors"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              Excluir
+            </button>
+          </div>
         </div>
-      </div>
 
-      {/* Abas da Excursao */}
-      <div className="flex items-center gap-1 p-1 bg-slate-200/70 rounded-xl w-full sm:w-fit overflow-x-auto">
-        {(
-          [
-            ['visao_geral', 'Visão geral'],
-            ['calculadora', 'Calculadora'],
-            ['passageiros', `Passageiros (${participantSummaries.length})`],
-            ['pagamentos', 'Pagamentos'],
-          ] as const
-        ).map(([key, label]) => (
-          <button
-            key={key}
-            type="button"
-            onClick={() => setTab(key)}
-            className={`px-4 py-2 rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${
-              tab === key
-                ? 'bg-white text-[#0B1F33] shadow-sm'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
+        {/* Barra de Abas integrada ao cabeçalho */}
+        <div className="border-t border-white/10 pt-3">
+          <nav
+            className="view-tabs overflow-x-auto max-w-full"
+            aria-label="Seções da excursão"
           >
-            {label}
-          </button>
-        ))}
-      </div>
+            {tabsMeta.map(({ key, label, icon: Icon }) => {
+              const active = tab === key;
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => setTab(key)}
+                >
+                  <Icon className="w-3.5 h-3.5 shrink-0" />
+                  <span>{label}</span>
+                </button>
+              );
+            })}
+          </nav>
+        </div>
+      </section>
 
-      {/* Aba 1: Visao Geral */}
+      {/* Aba 1: Visão Geral */}
       {tab === 'visao_geral' && (
         <div className="space-y-6">
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="bg-white border border-slate-200 rounded-xl p-4">
-              <p className="text-xs font-medium text-slate-500">Ocupação e vagas</p>
-              <p className="mt-1 font-display text-xl font-bold text-slate-900 tabular-nums">
-                {occupancy.confirmedPassengersCount} / {occupancy.operationalCapacity}
-              </p>
-              <p className="mt-1 text-xs text-slate-600 tabular-nums">
-                {occupancy.availableSeatsCount} vagas disponíveis ·{' '}
-                {occupancy.pendingSeatsCount} pendentes
-              </p>
+          <div className="metrics metrics-4 mb-0">
+            <div className="metric">
+              <div className="metric-label">
+                <span>Ocupação e vagas</span>
+                <Users />
+              </div>
+              <div className="metric-value">
+                {allocatedSeats}{' '}
+                <span className="text-sm font-normal text-slate-400">
+                  / {occupancy.operationalCapacity}
+                </span>
+              </div>
+              <div className="mt-2">
+                <progress
+                  max={100}
+                  value={occupancyPct}
+                  className={occupancyPct >= 90 ? 'progress-confirmed' : ''}
+                />
+              </div>
+              <div className="metric-caption">
+                {occupancy.availableSeatsCount} disponíveis · {occupancy.pendingSeatsCount}{' '}
+                pendentes
+              </div>
             </div>
 
-            <div className="bg-white border border-slate-200 rounded-xl p-4">
-              <p className="text-xs font-medium text-slate-500">Receita contratada</p>
-              <p className="mt-1 font-display text-xl font-bold text-[#0B3B60] tabular-nums">
+            <div className="metric">
+              <div className="metric-label">
+                <span>Receita contratada</span>
+                <Wallet />
+              </div>
+              <div className="metric-value money-value">
                 {formatBRL(financial.contractedRevenueCents)}
-              </p>
-              <p className="mt-1 text-xs text-slate-600 tabular-nums">
-                Recebido: {formatBRL(financial.receivedCents)}
-              </p>
+              </div>
+              <div className="mt-2">
+                <progress max={100} value={receivedPct} className="progress-confirmed" />
+              </div>
+              <div className="metric-caption">
+                Recebido: {formatBRL(financial.receivedCents)} ({receivedPct}%)
+              </div>
             </div>
 
-            <div className="bg-white border border-slate-200 rounded-xl p-4">
-              <p className="text-xs font-medium text-slate-500">Saldo pendente</p>
-              <p className="mt-1 font-display text-xl font-bold text-amber-700 tabular-nums">
+            <div className="metric">
+              <div className="metric-label">
+                <span>Saldo pendente</span>
+                <Wallet />
+              </div>
+              <div
+                className={`metric-value money-value ${
+                  financial.pendingCents > 0 ? 'warning-text' : 'positive'
+                }`}
+              >
                 {formatBRL(financial.pendingCents)}
-              </p>
-              <p className="mt-1 text-xs text-slate-600 tabular-nums">
-                Devoluções: {formatBRL(financial.pendingRefundsCents)}
-              </p>
+              </div>
+              <div className="metric-caption">
+                Devoluções pendentes: {formatBRL(financial.pendingRefundsCents)}
+              </div>
             </div>
 
-            <div className="bg-white border border-slate-200 rounded-xl p-4">
-              <p className="text-xs font-medium text-slate-500">Resultado econômico</p>
-              <p
-                className={`mt-1 font-display text-xl font-bold tabular-nums ${
-                  pricing.projectedProfitCents >= 0
-                    ? 'text-emerald-700'
-                    : 'text-red-700'
+            <div className="metric">
+              <div className="metric-label">
+                <span>Resultado econômico</span>
+                <TrendingUp />
+              </div>
+              <div
+                className={`metric-value money-value ${
+                  pricing.projectedProfitCents >= 0 ? 'positive' : 'danger-text'
                 }`}
               >
                 {formatBRL(pricing.projectedProfitCents)}
-              </p>
-              <p className="mt-1 text-xs text-slate-600 tabular-nums">
+              </div>
+              <div className="metric-caption">
                 Custos: {formatBRL(pricing.totalCostsCents)} · Margem:{' '}
                 {pricing.marginPercent.toFixed(1)}%
-              </p>
+              </div>
             </div>
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            {/* Dados Operacionais */}
-            <section className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
-              <h3 className="font-display text-base font-semibold text-slate-900">
-                Informações operacionais
-              </h3>
+            {/* Dados Operacionais e Atalhos */}
+            <section className="content-band space-y-5">
+              <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-3">
+                <h3 className="font-display text-base font-semibold text-white">
+                  Informações operacionais
+                </h3>
+                <span className="font-mono text-xs text-sky-300 tabular-nums">
+                  Tarifa adulto: {formatBRL(excursion.pricingConfig.currentSalePriceCents)}
+                </span>
+              </div>
 
               <dl className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                <div>
-                  <dt className="text-slate-500">Modalidade</dt>
-                  <dd className="font-medium text-slate-900 mt-0.5">
+                <div className="p-3 rounded-xl bg-white/[0.03] border border-white/10">
+                  <dt className="text-slate-400">Modalidade</dt>
+                  <dd className="font-semibold text-white mt-0.5">
                     {excursion.modality === 'pernoite'
                       ? `Com pernoite (${excursion.nightsCount} noites)`
                       : 'Bate e volta'}
                   </dd>
                 </div>
-                <div>
-                  <dt className="text-slate-500">Transporte</dt>
-                  <dd className="font-medium text-slate-900 mt-0.5">
+                <div className="p-3 rounded-xl bg-white/[0.03] border border-white/10">
+                  <dt className="text-slate-400">Transporte</dt>
+                  <dd className="font-semibold text-white mt-0.5">
                     {TRANSPORT_LABELS[excursion.transport.type] || 'Veículo'}
                     {excursion.transport.supplier && ` · ${excursion.transport.supplier}`}
                     {excursion.transport.vehicleId && ` (${excursion.transport.vehicleId})`}
                   </dd>
                 </div>
-                <div>
-                  <dt className="text-slate-500">Capacidade do veículo</dt>
-                  <dd className="font-mono font-medium text-slate-900 mt-0.5 tabular-nums">
-                    {excursion.transport.totalCapacity} lugares (
-                    {occupancy.blockedSeatsCount} bloqueados)
+                <div className="p-3 rounded-xl bg-white/[0.03] border border-white/10">
+                  <dt className="text-slate-400">Capacidade do veículo</dt>
+                  <dd className="font-mono font-semibold text-white mt-0.5 tabular-nums">
+                    {excursion.transport.totalCapacity} lugares ({occupancy.blockedSeatsCount}{' '}
+                    bloqueados)
                   </dd>
                 </div>
-                <div>
-                  <dt className="text-slate-500">Tarifa vigente (Adulto)</dt>
-                  <dd className="font-mono font-medium text-slate-900 mt-0.5 tabular-nums">
-                    {formatBRL(excursion.pricingConfig.currentSalePriceCents)}
+                <div className="p-3 rounded-xl bg-white/[0.03] border border-white/10">
+                  <dt className="text-slate-400">Meta mínima / Equilíbrio</dt>
+                  <dd className="font-mono font-semibold text-white mt-0.5 tabular-nums">
+                    {excursion.pricingConfig.minTargetPassengers} pag. ·{' '}
+                    {pricing.breakEvenPassengers === null
+                      ? 'Inviável'
+                      : `${pricing.breakEvenPassengers} p/ equilibrar`}
                   </dd>
                 </div>
               </dl>
 
               {excursion.additionalDestinations.length > 0 && (
-                <div className="pt-2 border-t border-slate-100 text-xs">
-                  <span className="text-slate-500 block mb-1">Destinos adicionais</span>
-                  <p className="text-slate-800">
+                <div className="pt-3 border-t border-white/10 text-xs">
+                  <span className="text-slate-400 block mb-1">Destinos adicionais</span>
+                  <p className="text-slate-100 font-medium">
                     {excursion.additionalDestinations
                       .map((d) => d.displayName)
                       .join(' · ')}
@@ -351,55 +424,99 @@ export const ExcursionDetailPage: React.FC<ExcursionDetailPageProps> = ({
 
               {excursion.modality === 'pernoite' &&
                 (excursion.lodging.passengerLodging || excursion.lodging.teamLodging) && (
-                  <div className="pt-2 border-t border-slate-100 text-xs space-y-1">
+                  <div className="pt-3 border-t border-white/10 text-xs space-y-1">
                     {excursion.lodging.passengerLodging && (
-                      <p className="text-slate-700">
-                        <span className="text-slate-500">Hospedagem passageiros: </span>
-                        {excursion.lodging.passengerLodging}
+                      <p className="text-slate-200">
+                        <span className="text-slate-400">Hospedagem passageiros: </span>
+                        <span className="font-medium">{excursion.lodging.passengerLodging}</span>
                       </p>
                     )}
                     {excursion.lodging.teamLodging && (
-                      <p className="text-slate-700">
-                        <span className="text-slate-500">Hospedagem equipe: </span>
-                        {excursion.lodging.teamLodging}
+                      <p className="text-slate-200">
+                        <span className="text-slate-400">Hospedagem equipe: </span>
+                        <span className="font-medium">{excursion.lodging.teamLodging}</span>
                       </p>
                     )}
                   </div>
                 )}
 
               {excursion.description && (
-                <div className="pt-2 border-t border-slate-100 text-xs">
-                  <span className="text-slate-500 block mb-1">Descrição</span>
-                  <p className="text-slate-700 leading-relaxed">{excursion.description}</p>
+                <div className="pt-3 border-t border-white/10 text-xs">
+                  <span className="text-slate-400 block mb-1">Descrição comercial</span>
+                  <p className="text-slate-200 leading-relaxed">{excursion.description}</p>
                 </div>
               )}
+
+              {/* Atalhos diretos para painéis operacionais */}
+              <div className="pt-3 border-t border-white/10 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => setTab('passageiros')}
+                  className="odyssey-btn-primary h-8 px-3 text-xs"
+                >
+                  <Users className="w-3.5 h-3.5" />
+                  Gerenciar passageiros
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTab('calculadora')}
+                  className="odyssey-btn-outline h-8 px-3 text-xs"
+                >
+                  <Calculator className="w-3.5 h-3.5 text-sky-400" />
+                  Abrir calculadora
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTab('pagamentos')}
+                  className="odyssey-btn-outline h-8 px-3 text-xs"
+                >
+                  <Wallet className="w-3.5 h-3.5 text-emerald-400" />
+                  Lançar pagamento
+                </button>
+              </div>
             </section>
 
             {/* Embarques e Roteiro */}
-            <section className="bg-white border border-slate-200 rounded-xl p-5 space-y-5">
+            <section className="content-band space-y-5">
               <div>
-                <h3 className="font-display text-base font-semibold text-slate-900">
-                  Locais de embarque ({excursion.boardingPoints.length})
-                </h3>
+                <div className="flex items-center justify-between border-b border-white/10 pb-3">
+                  <h3 className="font-display text-base font-semibold text-white">
+                    Locais de embarque ({excursion.boardingPoints.length})
+                  </h3>
+                  {excursion.originCity && (
+                    <span className="text-xs text-slate-400">
+                      Origem: {excursion.originCity}
+                    </span>
+                  )}
+                </div>
+
                 {excursion.boardingPoints.length === 0 ? (
-                  <p className="text-xs text-slate-500 mt-2">
+                  <p className="text-xs text-slate-400 mt-3">
                     Nenhum ponto de embarque cadastrado.
                   </p>
                 ) : (
-                  <ul className="mt-2.5 divide-y divide-slate-100 text-xs">
+                  <ul className="mt-3 space-y-2.5 text-xs">
                     {excursion.boardingPoints.map((bp) => (
-                      <li key={bp.id} className="py-2 flex items-start justify-between gap-3">
-                        <div>
-                          <p className="font-medium text-slate-900">
-                            {bp.order}. {bp.name || bp.city}
-                          </p>
-                          <p className="text-slate-500">
-                            {[bp.address, bp.city, bp.reference]
-                              .filter(Boolean)
-                              .join(' · ')}
-                          </p>
+                      <li
+                        key={bp.id}
+                        className="p-3 rounded-xl bg-white/[0.03] border border-white/10 flex items-center justify-between gap-3"
+                      >
+                        <div className="flex items-start gap-3 min-w-0">
+                          <span className="w-6 h-6 rounded-md bg-sky-500/20 border border-sky-400/30 text-sky-300 font-mono font-bold flex items-center justify-center shrink-0">
+                            {bp.order}
+                          </span>
+                          <div className="min-w-0">
+                            <p className="font-semibold text-white truncate">
+                              {bp.name || bp.city}
+                            </p>
+                            <p className="text-slate-400 truncate">
+                              {[bp.address, bp.city, bp.reference]
+                                .filter(Boolean)
+                                .join(' · ') || 'Endereço não informado'}
+                            </p>
+                          </div>
                         </div>
-                        <span className="font-mono font-semibold text-[#0B3B60] shrink-0">
+                        <span className="px-2.5 py-1 rounded-md bg-black/30 border border-white/15 font-mono font-semibold text-sky-300 shrink-0">
                           {bp.boardingTime}
                         </span>
                       </li>
@@ -409,34 +526,41 @@ export const ExcursionDetailPage: React.FC<ExcursionDetailPageProps> = ({
               </div>
 
               {excursion.itineraryStops.length > 0 && (
-                <div className="pt-4 border-t border-slate-100">
-                  <h3 className="font-display text-sm font-semibold text-slate-900">
-                    Roteiro programado
-                    {excursion.originCity && ` (Origem: ${excursion.originCity})`}
-                  </h3>
-                  <ul className="mt-2 divide-y divide-slate-100 text-xs">
+                <div className="pt-4 border-t border-white/10">
+                  <div className="flex items-center gap-2 mb-3">
+                    <Compass className="w-4 h-4 text-sky-400" />
+                    <h3 className="font-display text-sm font-semibold text-white">
+                      Roteiro programado
+                    </h3>
+                  </div>
+                  <ol className="relative border-l border-white/15 ml-2.5 space-y-3 text-xs">
                     {excursion.itineraryStops.map((stop) => (
-                      <li key={stop.id} className="py-2 flex items-start justify-between gap-3">
-                        <div>
-                          <p className="font-medium text-slate-900">
-                            {stop.order}. {stop.name}
-                          </p>
-                          {stop.location && (
-                            <p className="text-slate-500">{stop.location}</p>
+                      <li key={stop.id} className="pl-4 relative">
+                        <span className="w-2 h-2 rounded-full bg-sky-400 shadow-[0_0_8px_rgba(56,189,248,0.8)] absolute -left-[4.5px] top-1.5" />
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="min-w-0">
+                            <p className="font-semibold text-white">
+                              {stop.order}. {stop.name}
+                            </p>
+                            {stop.location && (
+                              <p className="text-slate-400">{stop.location}</p>
+                            )}
+                          </div>
+                          {(stop.arrivalTime || stop.departureTime) && (
+                            <span className="font-mono text-slate-300 shrink-0 tabular-nums">
+                              {stop.arrivalTime || '—'} → {stop.departureTime || '—'}
+                            </span>
                           )}
                         </div>
-                        {(stop.arrivalTime || stop.departureTime) && (
-                          <span className="font-mono text-slate-600 shrink-0">
-                            {stop.arrivalTime || '—'} → {stop.departureTime || '—'}
-                          </span>
-                        )}
                       </li>
                     ))}
-                  </ul>
+                  </ol>
                 </div>
               )}
             </section>
           </div>
+
+          <ExcursionMapCard excursion={excursion} />
         </div>
       )}
 

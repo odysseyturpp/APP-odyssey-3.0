@@ -7,6 +7,7 @@ import {
   ParticipantFinancialSummary,
   PaymentObligationStatus,
   PaymentTransaction,
+  RefundablePaymentOption,
   Reservation,
 } from '../types/domain';
 import { nonNegativeCents } from './money';
@@ -62,6 +63,41 @@ export function findDuplicateClientByCPF(
 }
 
 /**
+ * Normaliza numero de assento para string com 2 digitos quando numerico (ex: "1" -> "01").
+ */
+export function normalizeSeatNumber(seat: string | null | undefined): string | null {
+  if (!seat) return null;
+  const trimmed = seat.trim();
+  if (!trimmed) return null;
+  if (/^\d+$/.test(trimmed)) {
+    const num = Number(trimmed);
+    if (!Number.isInteger(num) || num < 1) return null;
+    return String(num).padStart(2, '0');
+  }
+  return trimmed;
+}
+
+/**
+ * Retorna conjunto deduplicado e valido de assentos bloqueados dentro da capacidade total do veiculo.
+ */
+export function getValidBlockedSeatsSet(
+  totalCapacity: number,
+  blockedSeats: string[] = []
+): Set<string> {
+  const safeCap = Math.max(0, Math.round(totalCapacity));
+  const set = new Set<string>();
+  for (const raw of blockedSeats) {
+    const normalized = normalizeSeatNumber(raw);
+    if (!normalized) continue;
+    const num = Number(normalized);
+    if (Number.isInteger(num) && num >= 1 && num <= safeCap) {
+      set.add(normalized);
+    }
+  }
+  return set;
+}
+
+/**
  * Gera lista padronizada de numeros de assentos conforme capacidade do veiculo (ex: "01", "02"...).
  */
 export function generateSeatNumbers(totalCapacity: number): string[] {
@@ -75,14 +111,21 @@ export function generateSeatNumbers(totalCapacity: number): string[] {
 
 /**
  * Calcula ocupacao real, assentos ocupados e vagas disponiveis da excurssao.
+ * Regra unificada com a calculadora:
+ * - Capacidade operacional = capacidade total - assentos bloqueados validos.
+ * - Reservas canceladas ou em lista de espera nao ocupam capacidade.
+ * - Bebes com occupiesSeat=true consomem assento; occupiesSeat=false nao consomem.
  */
 export function computeExcursionOccupancy(
   excursion: Excursion,
   reservations: Reservation[],
   participants: Participant[]
 ): ExcursionOccupancySummary {
-  const totalCapacity = Math.max(0, excursion.transport?.totalCapacity ?? 0);
-  const blockedSeats = new Set(excursion.transport?.blockedSeats ?? []);
+  const totalCapacity = Math.max(0, Math.round(excursion.transport?.totalCapacity ?? 0));
+  const blockedSeats = getValidBlockedSeatsSet(
+    totalCapacity,
+    excursion.transport?.blockedSeats ?? []
+  );
   const blockedSeatsCount = blockedSeats.size;
   const operationalCapacity = Math.max(0, totalCapacity - blockedSeatsCount);
 
@@ -94,7 +137,7 @@ export function computeExcursionOccupancy(
   let confirmedPassengersCount = 0;
   let payingPassengersCount = 0;
   let complimentaryPassengersCount = 0;
-  const occupiedSeatNumbers: string[] = [];
+  const occupiedSeatNumbersSet = new Set<string>();
 
   for (const p of participants) {
     const res = resMap.get(p.reservationId);
@@ -120,8 +163,9 @@ export function computeExcursionOccupancy(
       complimentaryPassengersCount++;
     }
 
-    if (p.seatNumber && p.occupiesSeat) {
-      occupiedSeatNumbers.push(p.seatNumber);
+    const normalizedSeat = normalizeSeatNumber(p.seatNumber);
+    if (normalizedSeat && p.occupiesSeat) {
+      occupiedSeatNumbersSet.add(normalizedSeat);
     }
   }
 
@@ -139,7 +183,7 @@ export function computeExcursionOccupancy(
     payingPassengersCount,
     complimentaryPassengersCount,
     availableSeatsCount,
-    occupiedSeatNumbers,
+    occupiedSeatNumbers: Array.from(occupiedSeatNumbersSet).sort(),
   };
 }
 
@@ -170,8 +214,10 @@ export function validateSeatAllocation(params: {
     occupiesSeat,
   } = params;
 
+  const normalizedTargetSeat = normalizeSeatNumber(targetSeatNumber);
+
   if (targetReservationStatus === 'cancelada' || targetReservationStatus === 'lista_espera') {
-    if (targetSeatNumber) {
+    if (normalizedTargetSeat) {
       return {
         valid: false,
         error: 'Reservas canceladas ou em lista de espera não devem manter assento ocupado.',
@@ -180,8 +226,11 @@ export function validateSeatAllocation(params: {
     return { valid: true };
   }
 
-  const totalCapacity = Math.max(0, excursion.transport?.totalCapacity ?? 0);
-  const blockedSeats = new Set(excursion.transport?.blockedSeats ?? []);
+  const totalCapacity = Math.max(0, Math.round(excursion.transport?.totalCapacity ?? 0));
+  const blockedSeats = getValidBlockedSeatsSet(
+    totalCapacity,
+    excursion.transport?.blockedSeats ?? []
+  );
   const operationalCapacity = Math.max(0, totalCapacity - blockedSeats.size);
 
   if (occupiesSeat) {
@@ -204,7 +253,7 @@ export function validateSeatAllocation(params: {
     }
   }
 
-  if (!targetSeatNumber) {
+  if (!normalizedTargetSeat) {
     return { valid: true };
   }
 
@@ -215,7 +264,7 @@ export function validateSeatAllocation(params: {
     };
   }
 
-  const seatNumNumeric = Number(targetSeatNumber);
+  const seatNumNumeric = Number(normalizedTargetSeat);
   if (
     !Number.isInteger(seatNumNumeric) ||
     seatNumNumeric < 1 ||
@@ -223,21 +272,21 @@ export function validateSeatAllocation(params: {
   ) {
     return {
       valid: false,
-      error: `Assento ${targetSeatNumber} está fora da capacidade do veículo (1 a ${totalCapacity}).`,
+      error: `Assento ${normalizedTargetSeat} está fora da capacidade do veículo (1 a ${totalCapacity}).`,
     };
   }
 
-  if (blockedSeats.has(targetSeatNumber)) {
+  if (blockedSeats.has(normalizedTargetSeat)) {
     return {
       valid: false,
-      error: `O assento ${targetSeatNumber} está bloqueado no veículo.`,
+      error: `O assento ${normalizedTargetSeat} está bloqueado no veículo.`,
     };
   }
 
   const resMap = new Map(reservations.map((r) => [r.id, r]));
   const conflicting = participants.find((p) => {
     if (p.id === targetParticipantId) return false;
-    if (p.seatNumber !== targetSeatNumber) return false;
+    if (normalizeSeatNumber(p.seatNumber) !== normalizedTargetSeat) return false;
     const res = resMap.get(p.reservationId);
     if (!res) return false;
     return res.status === 'confirmada' || res.status === 'pendente';
@@ -246,7 +295,7 @@ export function validateSeatAllocation(params: {
   if (conflicting) {
     return {
       valid: false,
-      error: `O assento ${targetSeatNumber} já está ocupado por ${conflicting.fullName}.`,
+      error: `O assento ${normalizedTargetSeat} já está ocupado por ${conflicting.fullName}.`,
     };
   }
 
@@ -270,6 +319,7 @@ export function computeContractedValueCents(
 
 /**
  * Calcula o resumo financeiro imutavel de um participante a partir das movimentacoes (pagamentos e estornos).
+ * Controla o saldo disponivel para estorno por transacao original de pagamento.
  */
 export function computeParticipantFinancialSummary(
   participant: Participant,
@@ -283,14 +333,41 @@ export function computeParticipantFinancialSummary(
 
   let totalPaidCents = 0;
   let totalRefundedCents = 0;
+  const refundedByPaymentId = new Map<string, number>();
 
   for (const tx of partTx) {
     if (tx.type === 'pagamento') {
       totalPaidCents += nonNegativeCents(tx.amountCents);
     } else if (tx.type === 'estorno') {
-      totalRefundedCents += nonNegativeCents(tx.amountCents);
+      const amt = nonNegativeCents(tx.amountCents);
+      totalRefundedCents += amt;
+      if (tx.reversedTransactionId) {
+        refundedByPaymentId.set(
+          tx.reversedTransactionId,
+          (refundedByPaymentId.get(tx.reversedTransactionId) ?? 0) + amt
+        );
+      }
     }
   }
+
+  const refundablePayments: RefundablePaymentOption[] = partTx
+    .filter((t) => t.type === 'pagamento')
+    .map((p) => {
+      const refundedAmountCents = refundedByPaymentId.get(p.id) ?? 0;
+      const availableToRefundCents = Math.max(
+        0,
+        nonNegativeCents(p.amountCents) - refundedAmountCents
+      );
+      return {
+        transactionId: p.id,
+        date: p.date,
+        method: p.method,
+        description: p.description,
+        originalAmountCents: nonNegativeCents(p.amountCents),
+        refundedAmountCents,
+        availableToRefundCents,
+      };
+    });
 
   const netReceivedCents = Math.max(0, totalPaidCents - totalRefundedCents);
   const contractedCents = participant.isPaying
@@ -338,18 +415,23 @@ export function computeParticipantFinancialSummary(
     pendingRefundCents,
     paymentStatus,
     transactions: partTx,
+    refundablePayments,
   };
 }
 
 /**
- * Valida lancamento de pagamento ou estorno garantindo preservacao do historico e integridade de saldo.
+ * Valida lancamento de pagamento ou estorno garantindo:
+ * - Preservacao do historico imutavel
+ * - Vinculo obrigatorio do estorno a uma transacao de pagamento original valida
+ * - Impedimento de estorno duplicado ou superior ao saldo disponivel daquela transacao
  */
 export function validatePaymentTransaction(params: {
   summary: ParticipantFinancialSummary;
   type: 'pagamento' | 'estorno';
   amountCents: number;
+  reversedTransactionId?: string;
 }): { valid: boolean; error?: string } {
-  const { summary, type, amountCents } = params;
+  const { summary, type, amountCents, reversedTransactionId } = params;
   if (!Number.isInteger(amountCents) || amountCents <= 0) {
     return { valid: false, error: 'O valor da movimentação deve ser maior que zero.' };
   }
@@ -374,6 +456,37 @@ export function validatePaymentTransaction(params: {
       };
     }
   } else {
+    if (!reversedTransactionId) {
+      return {
+        valid: false,
+        error: 'Todo estorno deve estar vinculado a uma transação de pagamento original.',
+      };
+    }
+
+    const originalPayment = summary.refundablePayments.find(
+      (p) => p.transactionId === reversedTransactionId
+    );
+    if (!originalPayment) {
+      return {
+        valid: false,
+        error: 'A transação de pagamento original informada para estorno é inválida ou não pertence a este participante.',
+      };
+    }
+
+    if (originalPayment.availableToRefundCents <= 0) {
+      return {
+        valid: false,
+        error: 'Esta transação de pagamento já foi integralmente estornada. Estorno duplicado não permitido.',
+      };
+    }
+
+    if (amountCents > originalPayment.availableToRefundCents) {
+      return {
+        valid: false,
+        error: 'O valor do estorno excede o saldo ainda disponível para devolução nesta transação.',
+      };
+    }
+
     if (amountCents > summary.netReceivedCents) {
       return {
         valid: false,

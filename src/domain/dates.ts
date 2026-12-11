@@ -122,6 +122,23 @@ export function calculateNights(
   return Math.max(0, diffDays);
 }
 
+/**
+ * Calcula a quantidade de diarias operacionais entre saida e retorno (minimo 1 dia para datas validas).
+ */
+export function calculateExcursionDays(
+  departureDate: string,
+  returnDate: string
+): number {
+  if (!isValidISODate(departureDate) || !isValidISODate(returnDate)) return 1;
+  if (returnDate < departureDate) return 1;
+  const [y1, m1, d1] = departureDate.split('-').map(Number);
+  const [y2, m2, d2] = returnDate.split('-').map(Number);
+  const utc1 = Date.UTC(y1, m1 - 1, d1);
+  const utc2 = Date.UTC(y2, m2 - 1, d2);
+  const diffDays = Math.round((utc2 - utc1) / (1000 * 60 * 60 * 24));
+  return Math.max(1, diffDays + 1);
+}
+
 export function formatDurationLabel(
   departureDate: string,
   departureTime: string,

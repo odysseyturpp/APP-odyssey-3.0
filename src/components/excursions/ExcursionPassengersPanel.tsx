@@ -99,6 +99,7 @@ export const ExcursionPassengersPanel: React.FC<ExcursionPassengersPanelProps> =
   const [payMethod, setPayMethod] = useState<PaymentMethod>('pix');
   const [payDesc, setPayDesc] = useState('');
   const [payType, setPayType] = useState<'pagamento' | 'estorno'>('pagamento');
+  const [reversedTxId, setReversedTxId] = useState<string>('');
   const [payError, setPayError] = useState('');
 
   const [editSeatOpen, setEditSeatOpen] = useState(false);
@@ -111,6 +112,14 @@ export const ExcursionPassengersPanel: React.FC<ExcursionPassengersPanelProps> =
   const selectedSummary = useMemo(
     () => summaries.find((s) => s.participant.id === selectedSummaryId) ?? null,
     [summaries, selectedSummaryId]
+  );
+
+  const availableRefundOptions = useMemo(
+    () =>
+      selectedSummary
+        ? selectedSummary.refundablePayments.filter((p) => p.availableToRefundCents > 0)
+        : [],
+    [selectedSummary]
   );
 
   // Mapa de assentos ocupados atualmente (exceto o participante sendo editado)
@@ -351,6 +360,7 @@ export const ExcursionPassengersPanel: React.FC<ExcursionPassengersPanelProps> =
       date: payDate,
       method: payMethod,
       description: payDesc,
+      reversedTransactionId: payType === 'estorno' ? reversedTxId : undefined,
     });
 
     if (res.error) {
@@ -365,6 +375,8 @@ export const ExcursionPassengersPanel: React.FC<ExcursionPassengersPanelProps> =
     );
     setPayAmountCents(0);
     setPayDesc('');
+    setReversedTxId('');
+    setPayType('pagamento');
     await onRefresh();
   };
 
@@ -399,36 +411,77 @@ export const ExcursionPassengersPanel: React.FC<ExcursionPassengersPanelProps> =
     await onRefresh();
   };
 
+  const filterCounts = useMemo(() => {
+    const counts: Record<PassengerFilterType, number> = {
+      todos: summaries.length,
+      pago_integralmente: 0,
+      parcialmente_pago: 0,
+      pendente: 0,
+      cancelado: 0,
+      lista_espera: 0,
+    };
+    for (const s of summaries) {
+      if (s.reservation.status === 'lista_espera') {
+        counts.lista_espera++;
+      } else if (
+        s.reservation.status === 'cancelada' ||
+        s.paymentStatus === 'cancelado' ||
+        s.paymentStatus === 'devolucao_pendente'
+      ) {
+        counts.cancelado++;
+      } else if (s.paymentStatus in counts) {
+        counts[s.paymentStatus as PassengerFilterType]++;
+      }
+    }
+    return counts;
+  }, [summaries]);
+
+  const allocatedSeats = occupancy.confirmedSeatsCount + occupancy.pendingSeatsCount;
+  const occupancyPct =
+    occupancy.operationalCapacity > 0
+      ? Math.min(100, Math.round((allocatedSeats / occupancy.operationalCapacity) * 100))
+      : 0;
+
   return (
     <div className="space-y-6">
       {/* Resumo de Capacidade e Acao */}
-      <div className="bg-white border border-slate-200 rounded-xl p-4 flex flex-wrap items-center justify-between gap-4">
+      <section className="content-band flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div className="flex flex-wrap items-center gap-6 text-xs">
-          <div>
-            <span className="text-slate-500 block">Capacidade operacional</span>
-            <span className="font-mono text-base font-bold text-slate-900 tabular-nums">
-              {occupancy.operationalCapacity} assentos
+          <div className="min-w-[170px]">
+            <div className="flex items-center justify-between gap-2 mb-1.5">
+              <span className="text-slate-400">Ocupação operacional</span>
+              <span className="font-mono font-semibold text-sky-300 tabular-nums">
+                {occupancyPct}%
+              </span>
+            </div>
+            <progress
+              className={occupancyPct >= 90 ? 'progress-confirmed' : ''}
+              value={occupancyPct}
+              max={100}
+            />
+            <span className="mt-1.5 block font-mono text-xs font-semibold text-white tabular-nums">
+              {allocatedSeats} / {occupancy.operationalCapacity} assentos
             </span>
           </div>
           <div>
-            <span className="text-slate-500 block">Confirmados / Pendentes</span>
-            <span className="font-mono text-base font-bold text-[#0B3B60] tabular-nums">
+            <span className="text-slate-400 block">Confirmados / Pendentes</span>
+            <span className="font-mono text-base font-bold text-sky-300 tabular-nums">
               {occupancy.confirmedSeatsCount} / {occupancy.pendingSeatsCount}
             </span>
           </div>
           <div>
-            <span className="text-slate-500 block">Vagas disponíveis</span>
+            <span className="text-slate-400 block">Vagas disponíveis</span>
             <span
               className={`font-mono text-base font-bold tabular-nums ${
-                occupancy.availableSeatsCount === 0 ? 'text-red-700' : 'text-emerald-700'
+                occupancy.availableSeatsCount === 0 ? 'text-red-400' : 'text-emerald-400'
               }`}
             >
               {occupancy.availableSeatsCount}
             </span>
           </div>
           <div>
-            <span className="text-slate-500 block">Lista de espera</span>
-            <span className="font-mono text-base font-bold text-slate-700 tabular-nums">
+            <span className="text-slate-400 block">Lista de espera</span>
+            <span className="font-mono text-base font-bold text-slate-200 tabular-nums">
               {occupancy.waitlistCount}
             </span>
           </div>
@@ -438,39 +491,39 @@ export const ExcursionPassengersPanel: React.FC<ExcursionPassengersPanelProps> =
           type="button"
           disabled={excursion.status === 'cancelada'}
           onClick={openNewBooking}
-          className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#0B3B60] hover:bg-[#082F4F] disabled:opacity-50 text-white text-xs font-medium rounded-lg transition-colors whitespace-nowrap"
+          className="odyssey-btn-primary px-4 py-2.5 text-xs self-start lg:self-auto"
         >
           <Plus className="w-4 h-4" />
           Nova reserva
         </button>
-      </div>
+      </section>
 
       {/* Formulario de Nova Reserva */}
       {newBookingOpen && (
         <form
           onSubmit={handleSubmitBooking}
-          className="bg-white border border-slate-200 rounded-xl p-5 space-y-5"
+          className="content-band border-sky-400/35! space-y-5"
         >
-          <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+          <div className="flex items-center justify-between border-b border-white/10 pb-3">
             <div>
-              <h3 className="font-display text-base font-semibold text-slate-900">
+              <h3 className="font-display text-base font-semibold text-white">
                 Nova reserva e participantes
               </h3>
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-slate-400 mt-0.5">
                 Selecione um cliente existente ou cadastre sem sair da excursão
               </p>
             </div>
             <button
               type="button"
               onClick={() => setNewBookingOpen(false)}
-              className="text-xs text-slate-500 hover:text-slate-800"
+              className="text-xs text-slate-400 hover:text-white transition-colors"
             >
               Cancelar
             </button>
           </div>
 
           {bookingError && (
-            <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
+            <div className="p-3 rounded-lg bg-red-500/15 border border-red-400/30 text-xs text-red-200">
               {bookingError}
             </div>
           )}
@@ -479,13 +532,13 @@ export const ExcursionPassengersPanel: React.FC<ExcursionPassengersPanelProps> =
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
             <div className="lg:col-span-2 space-y-2">
               <div className="flex items-center justify-between">
-                <label className="text-xs font-medium text-slate-700">
-                  Cliente responsável pela reserva <span className="text-red-600">*</span>
+                <label className="text-xs font-medium text-slate-300">
+                  Cliente responsável pela reserva <span className="text-red-400">*</span>
                 </label>
                 <button
                   type="button"
                   onClick={() => setQuickClientOpen((v) => !v)}
-                  className="inline-flex items-center gap-1 text-xs font-medium text-[#0B3B60] hover:underline"
+                  className="inline-flex items-center gap-1 text-xs font-medium text-sky-300 hover:text-sky-200 hover:underline"
                 >
                   <UserPlus className="w-3.5 h-3.5" />
                   Cadastro rápido de cliente
@@ -493,7 +546,7 @@ export const ExcursionPassengersPanel: React.FC<ExcursionPassengersPanelProps> =
               </div>
 
               <div className="relative">
-                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   type="text"
                   value={clientSearch}
@@ -504,21 +557,21 @@ export const ExcursionPassengersPanel: React.FC<ExcursionPassengersPanelProps> =
                     }
                   }}
                   placeholder="Buscar cliente por nome ou CPF..."
-                  className="w-full rounded-lg border border-slate-300 pl-9 pr-3 py-2 text-sm"
+                  className="odyssey-input pl-9!"
                 />
               </div>
 
               {!selectedClient && filteredClients.length > 0 && (
-                <div className="border border-slate-200 rounded-lg divide-y divide-slate-100 max-h-40 overflow-y-auto">
+                <div className="bg-slate-950/90 border border-white/15 rounded-xl divide-y divide-white/10 max-h-40 overflow-y-auto">
                   {filteredClients.map((c) => (
                     <button
                       key={c.id}
                       type="button"
                       onClick={() => handleSelectResponsible(c)}
-                      className="w-full text-left px-3 py-2 hover:bg-[#F2F7FB] flex items-center justify-between text-xs"
+                      className="w-full text-left px-3 py-2 hover:bg-white/[0.06] flex items-center justify-between text-xs transition-colors"
                     >
-                      <span className="font-medium text-slate-900">{c.fullName}</span>
-                      <span className="font-mono text-slate-500">
+                      <span className="font-medium text-white">{c.fullName}</span>
+                      <span className="font-mono text-slate-400">
                         {c.cpf ? formatCPF(c.cpf) : c.whatsapp || c.phone || 'Sem CPF'}
                       </span>
                     </button>
@@ -527,7 +580,7 @@ export const ExcursionPassengersPanel: React.FC<ExcursionPassengersPanelProps> =
               )}
 
               {selectedClient && (
-                <p className="text-xs text-emerald-700 font-medium">
+                <p className="text-xs text-emerald-400 font-medium">
                   Responsável selecionado: {selectedClient.fullName}
                   {selectedClient.cpf ? ` (${formatCPF(selectedClient.cpf)})` : ''}
                 </p>
@@ -536,13 +589,13 @@ export const ExcursionPassengersPanel: React.FC<ExcursionPassengersPanelProps> =
 
             <div className="space-y-3">
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">
+                <label className="block text-xs font-medium text-slate-300 mb-1.5">
                   Situação da reserva
                 </label>
                 <select
                   value={resStatus}
                   onChange={(e) => setResStatus(e.target.value as ReservationStatus)}
-                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                  className="odyssey-select"
                 >
                   <option value="confirmada">Confirmada</option>
                   <option value="pendente">Pendente</option>
@@ -551,13 +604,13 @@ export const ExcursionPassengersPanel: React.FC<ExcursionPassengersPanelProps> =
               </div>
               {excursion.boardingPoints.length > 0 && (
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                  <label className="block text-xs font-medium text-slate-300 mb-1.5">
                     Local de embarque
                   </label>
                   <select
                     value={boardingPointId}
                     onChange={(e) => setBoardingPointId(e.target.value)}
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                    className="odyssey-select"
                   >
                     <option value="">A definir</option>
                     {excursion.boardingPoints.map((bp) => (
@@ -573,68 +626,68 @@ export const ExcursionPassengersPanel: React.FC<ExcursionPassengersPanelProps> =
 
           {/* Cadastro rapido de cliente */}
           {quickClientOpen && (
-            <div className="p-4 bg-slate-50 border border-slate-200 rounded-lg space-y-3">
+            <div className="p-4 bg-white/[0.03] border border-white/10 rounded-xl space-y-3">
               <div className="flex items-center justify-between">
-                <p className="text-xs font-semibold text-slate-800">
+                <p className="text-xs font-semibold text-white">
                   Novo cliente na base centralizada
                 </p>
                 <button
                   type="button"
                   onClick={() => setQuickClientOpen(false)}
-                  className="text-xs text-slate-500"
+                  className="text-xs text-slate-400 hover:text-white"
                 >
                   Fechar
                 </button>
               </div>
-              {qcError && <p className="text-xs text-red-600">{qcError}</p>}
+              {qcError && <p className="text-xs text-red-400">{qcError}</p>}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <input
                   type="text"
                   value={qcName}
                   onChange={(e) => setQcName(e.target.value)}
                   placeholder="Nome completo *"
-                  className="rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                  className="odyssey-input text-xs!"
                 />
                 <input
                   type="text"
                   value={qcCpf}
                   onChange={(e) => setQcCpf(e.target.value)}
                   placeholder="CPF (verifica duplicidade)"
-                  className="rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-mono"
+                  className="odyssey-input text-xs! font-mono"
                 />
                 <input
                   type="date"
                   value={qcBirth}
                   onChange={(e) => setQcBirth(e.target.value)}
-                  className="rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                  className="odyssey-input text-xs!"
                 />
                 <input
                   type="text"
                   value={qcWhatsapp}
                   onChange={(e) => setQcWhatsapp(e.target.value)}
                   placeholder="WhatsApp"
-                  className="rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                  className="odyssey-input text-xs!"
                 />
                 <input
                   type="text"
                   value={qcPhone}
                   onChange={(e) => setQcPhone(e.target.value)}
                   placeholder="Telefone"
-                  className="rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                  className="odyssey-input text-xs!"
                 />
                 <input
                   type="email"
                   value={qcEmail}
                   onChange={(e) => setQcEmail(e.target.value)}
                   placeholder="E-mail"
-                  className="rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                  className="odyssey-input text-xs!"
                 />
               </div>
               <div className="flex justify-end">
                 <button
                   type="button"
                   onClick={handleQuickClientSave}
-                  className="px-3 py-1.5 bg-[#0B3B60] text-white text-xs font-medium rounded-md hover:bg-[#082F4F]"
+                  className="odyssey-btn-primary px-3.5 py-1.5 text-xs"
                 >
                   Salvar e selecionar cliente
                 </button>
@@ -644,14 +697,14 @@ export const ExcursionPassengersPanel: React.FC<ExcursionPassengersPanelProps> =
 
           {/* Lista de participantes da reserva */}
           <div className="space-y-3">
-            <div className="flex items-center justify-between">
-              <h4 className="text-xs font-semibold text-slate-800">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h4 className="text-xs font-semibold text-white">
                 Participantes desta reserva ({participantsDraft.length})
               </h4>
               <button
                 type="button"
                 onClick={addDependentDraft}
-                className="inline-flex items-center gap-1 px-3 py-1.5 bg-[#E6F0F8] text-[#0B3B60] text-xs font-medium rounded-lg hover:bg-[#d7e8f5]"
+                className="odyssey-btn-outline px-3 py-1.5 text-xs text-sky-300!"
               >
                 <Plus className="w-3.5 h-3.5" />
                 Adicionar participante / parente
@@ -672,10 +725,10 @@ export const ExcursionPassengersPanel: React.FC<ExcursionPassengersPanelProps> =
               return (
                 <div
                   key={idx}
-                  className="p-4 border border-slate-200 rounded-lg bg-slate-50/50 space-y-3"
+                  className="p-4 border border-white/10 rounded-xl bg-white/[0.03] space-y-3"
                 >
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-semibold text-slate-700">
+                    <span className="text-xs font-semibold text-sky-300">
                       Participante #{idx + 1}
                       {age !== null && ` · ${age} anos`}
                     </span>
@@ -687,7 +740,7 @@ export const ExcursionPassengersPanel: React.FC<ExcursionPassengersPanelProps> =
                             prev.filter((_, i) => i !== idx)
                           )
                         }
-                        className="text-slate-400 hover:text-red-600"
+                        className="text-slate-400 hover:text-red-400 transition-colors"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
@@ -696,7 +749,7 @@ export const ExcursionPassengersPanel: React.FC<ExcursionPassengersPanelProps> =
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                     <div>
-                      <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                      <label className="block text-[11px] font-medium text-slate-300 mb-1">
                         Nome completo *
                       </label>
                       <input
@@ -705,11 +758,11 @@ export const ExcursionPassengersPanel: React.FC<ExcursionPassengersPanelProps> =
                         onChange={(e) =>
                           updateParticipantDraft(idx, { fullName: e.target.value })
                         }
-                        className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                        className="odyssey-input text-xs!"
                       />
                     </div>
                     <div>
-                      <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                      <label className="block text-[11px] font-medium text-slate-300 mb-1">
                         Parentesco / Vínculo
                       </label>
                       <input
@@ -719,11 +772,11 @@ export const ExcursionPassengersPanel: React.FC<ExcursionPassengersPanelProps> =
                           updateParticipantDraft(idx, { relationship: e.target.value })
                         }
                         placeholder="Titular, Cônjuge, Filho(a)..."
-                        className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                        className="odyssey-input text-xs!"
                       />
                     </div>
                     <div>
-                      <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                      <label className="block text-[11px] font-medium text-slate-300 mb-1">
                         Data de nascimento
                       </label>
                       <input
@@ -732,11 +785,11 @@ export const ExcursionPassengersPanel: React.FC<ExcursionPassengersPanelProps> =
                         onChange={(e) =>
                           updateParticipantDraft(idx, { birthDate: e.target.value })
                         }
-                        className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                        className="odyssey-input text-xs!"
                       />
                     </div>
                     <div>
-                      <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                      <label className="block text-[11px] font-medium text-slate-300 mb-1">
                         Categoria
                       </label>
                       <select
@@ -746,18 +799,18 @@ export const ExcursionPassengersPanel: React.FC<ExcursionPassengersPanelProps> =
                             category: e.target.value as PassengerCategory,
                           })
                         }
-                        className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                        className="odyssey-select text-xs!"
                       >
                         <option value="adulto">Adulto</option>
                         <option value="crianca">Criança</option>
-                        <option value="bebe">Bebê (colo)</option>
+                        <option value="bebe">Bebê</option>
                         <option value="cortesia">Cortesia</option>
                         <option value="gratuito">Gratuito</option>
                       </select>
                     </div>
 
                     <div>
-                      <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                      <label className="block text-[11px] font-medium text-slate-300 mb-1">
                         Tarifa individual
                       </label>
                       <MoneyInput
@@ -769,7 +822,7 @@ export const ExcursionPassengersPanel: React.FC<ExcursionPassengersPanelProps> =
                       />
                     </div>
                     <div>
-                      <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                      <label className="block text-[11px] font-medium text-slate-300 mb-1">
                         Desconto
                       </label>
                       <MoneyInput
@@ -781,13 +834,13 @@ export const ExcursionPassengersPanel: React.FC<ExcursionPassengersPanelProps> =
                       />
                     </div>
                     <div className="flex flex-col justify-end pb-1">
-                      <span className="text-[11px] text-slate-500">Valor líquido:</span>
-                      <span className="font-mono text-sm font-semibold text-slate-900 tabular-nums">
+                      <span className="text-[11px] text-slate-400">Valor líquido:</span>
+                      <span className="font-mono text-sm font-semibold text-white tabular-nums">
                         {formatBRL(contracted)}
                       </span>
                     </div>
                     <div className="flex flex-col justify-end gap-1.5">
-                      <label className="inline-flex items-center gap-2 text-xs text-slate-700">
+                      <label className="inline-flex items-center gap-2 text-xs text-slate-200 cursor-pointer">
                         <input
                           type="checkbox"
                           checked={p.occupiesSeat}
@@ -796,6 +849,7 @@ export const ExcursionPassengersPanel: React.FC<ExcursionPassengersPanelProps> =
                               occupiesSeat: e.target.checked,
                             })
                           }
+                          className="rounded border-white/25 bg-black/30 text-sky-500"
                         />
                         Ocupa assento
                       </label>
@@ -807,7 +861,7 @@ export const ExcursionPassengersPanel: React.FC<ExcursionPassengersPanelProps> =
                               activeSeatPickerIdx === idx ? null : idx
                             )
                           }
-                          className="text-left text-xs font-medium text-[#0B3B60] hover:underline font-mono"
+                          className="text-left text-xs font-medium text-sky-300 hover:text-sky-200 hover:underline font-mono"
                         >
                           {p.seatNumber
                             ? `Poltrona #${p.seatNumber} (alterar)`
@@ -818,7 +872,7 @@ export const ExcursionPassengersPanel: React.FC<ExcursionPassengersPanelProps> =
                   </div>
 
                   {activeSeatPickerIdx === idx && p.occupiesSeat && (
-                    <div className="pt-2 border-t border-slate-200">
+                    <div className="pt-3 border-t border-white/10">
                       <SeatSelector
                         totalCapacity={excursion.transport.totalCapacity}
                         blockedSeats={excursion.transport.blockedSeats}
@@ -836,18 +890,18 @@ export const ExcursionPassengersPanel: React.FC<ExcursionPassengersPanelProps> =
             })}
           </div>
 
-          <div className="flex justify-end gap-2 pt-2 border-t border-slate-200">
+          <div className="flex justify-end gap-2 pt-3 border-t border-white/10">
             <button
               type="button"
               onClick={() => setNewBookingOpen(false)}
-              className="px-4 py-2 text-xs font-medium text-slate-700 border border-slate-300 rounded-lg hover:bg-slate-50"
+              className="odyssey-btn-outline px-4 py-2 text-xs"
             >
               Cancelar
             </button>
             <button
               type="submit"
               disabled={submittingBooking}
-              className="px-4 py-2 text-xs font-medium text-white bg-[#0B3B60] hover:bg-[#082F4F] rounded-lg"
+              className="odyssey-btn-primary px-4 py-2 text-xs"
             >
               {submittingBooking ? 'Salvando...' : 'Confirmar reserva'}
             </button>
@@ -856,25 +910,25 @@ export const ExcursionPassengersPanel: React.FC<ExcursionPassengersPanelProps> =
       )}
 
       {/* Pesquisa, Filtros e Tabela de Passageiros (11.7) */}
-      <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-        <div className="p-4 border-b border-slate-200 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+      <section className="content-band space-y-4">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-2 border-b border-white/10">
           <div className="relative max-w-sm w-full">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Buscar passageiro, CPF ou responsável..."
-              className="w-full rounded-lg border border-slate-300 pl-9 pr-3 py-2 text-sm"
+              className="odyssey-input pl-9!"
             />
           </div>
 
-          <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg text-xs">
+          <div className="view-tabs overflow-x-auto max-w-full" role="group" aria-label="Filtrar passageiros">
             {(
               [
                 ['todos', 'Todos'],
-                ['pago_integralmente', 'Pagos integralmente'],
-                ['parcialmente_pago', 'Pagamento parcial'],
+                ['pago_integralmente', 'Pagos'],
+                ['parcialmente_pago', 'Parcial'],
                 ['pendente', 'Pendentes'],
                 ['cancelado', 'Cancelados'],
                 ['lista_espera', 'Lista de espera'],
@@ -883,46 +937,40 @@ export const ExcursionPassengersPanel: React.FC<ExcursionPassengersPanelProps> =
               <button
                 key={key}
                 type="button"
+                aria-pressed={filter === key}
                 onClick={() => setFilter(key)}
-                className={`px-2.5 py-1.5 rounded-md font-medium transition-colors whitespace-nowrap ${
-                  filter === key
-                    ? 'bg-white text-slate-900 shadow-sm'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
               >
-                {label}
+                {label} ({filterCounts[key]})
               </button>
             ))}
           </div>
         </div>
 
         {filteredSummaries.length === 0 ? (
-          <div className="p-10 text-center">
-            <Users className="w-8 h-8 text-slate-300 mx-auto" />
-            <p className="mt-2 text-sm font-medium text-slate-800">
-              Nenhum passageiro encontrado neste filtro
-            </p>
-            <p className="mt-1 text-xs text-slate-500">
+          <div className="empty-state">
+            <Users className="w-8 h-8" />
+            <h3>Nenhum passageiro encontrado neste filtro</h3>
+            <p>
               Adicione reservas para gerenciar assentos, categorias e recebimentos.
             </p>
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
+            <table className="occupancy-table mt-0!">
               <thead>
-                <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-medium text-slate-500">
-                  <th className="py-2.5 px-4">Participante</th>
-                  <th className="py-2.5 px-4">Contato</th>
-                  <th className="py-2.5 px-4">Categoria</th>
-                  <th className="py-2.5 px-4 text-center">Assento</th>
-                  <th className="py-2.5 px-4 text-right">Contratado</th>
-                  <th className="py-2.5 px-4 text-right">Pago</th>
-                  <th className="py-2.5 px-4 text-right">Saldo</th>
-                  <th className="py-2.5 px-4">Reserva</th>
-                  <th className="py-2.5 px-4">Financeiro</th>
+                <tr>
+                  <th>Participante</th>
+                  <th>Contato</th>
+                  <th>Categoria</th>
+                  <th className="text-center!">Assento</th>
+                  <th className="text-right!">Contratado</th>
+                  <th className="text-right!">Pago</th>
+                  <th className="text-right!">Saldo</th>
+                  <th className="pl-4!">Reserva</th>
+                  <th className="pr-0!">Financeiro</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 text-sm">
+              <tbody>
                 {filteredSummaries.map((s) => (
                   <tr
                     key={s.participant.id}
@@ -932,48 +980,52 @@ export const ExcursionPassengersPanel: React.FC<ExcursionPassengersPanelProps> =
                       setEditSeatOpen(false);
                       setPayType('pagamento');
                       setPayAmountCents(s.remainingBalanceCents);
+                      const firstRefundable = s.refundablePayments.find(
+                        (p) => p.availableToRefundCents > 0
+                      );
+                      setReversedTxId(firstRefundable?.transactionId || '');
                       setPayError('');
                     }}
-                    className="hover:bg-[#F2F7FB] cursor-pointer transition-colors"
+                    className="cursor-pointer"
                   >
-                    <td className="py-2.5 px-4">
-                      <p className="font-medium text-slate-900">
+                    <td>
+                      <p className="font-medium text-white">
                         {s.participant.fullName}
                       </p>
-                      <p className="text-xs text-slate-500">
+                      <small>
                         {s.participant.relationship}
                         {s.responsibleClient &&
                           s.responsibleClient.fullName !== s.participant.fullName &&
                           ` · Resp.: ${s.responsibleClient.fullName}`}
-                      </p>
+                      </small>
                     </td>
-                    <td className="py-2.5 px-4 text-xs text-slate-600">
+                    <td className="text-xs text-slate-300">
                       {s.participant.phone || s.responsibleClient?.whatsapp || '—'}
                     </td>
-                    <td className="py-2.5 px-4 text-xs text-slate-700 capitalize">
+                    <td className="text-xs text-slate-300 capitalize">
                       {s.participant.category}
                       {!s.participant.isPaying && ' (Não pagante)'}
                     </td>
-                    <td className="py-2.5 px-4 text-center font-mono text-xs font-semibold tabular-nums">
+                    <td className="text-center font-mono text-xs font-semibold tabular-nums text-sky-300">
                       {s.participant.occupiesSeat
                         ? s.participant.seatNumber
                           ? `#${s.participant.seatNumber}`
                           : 'S/ assento'
                         : 'Colo'}
                     </td>
-                    <td className="py-2.5 px-4 text-right font-mono text-xs tabular-nums">
+                    <td className="text-right font-mono text-xs tabular-nums text-slate-300">
                       {formatBRL(s.contractedCents)}
                     </td>
-                    <td className="py-2.5 px-4 text-right font-mono text-xs tabular-nums text-emerald-700">
+                    <td className="text-right font-mono text-xs tabular-nums text-emerald-400">
                       {formatBRL(s.netReceivedCents)}
                     </td>
-                    <td className="py-2.5 px-4 text-right font-mono text-xs tabular-nums font-semibold text-amber-700">
+                    <td className="text-right font-mono text-xs tabular-nums font-semibold text-amber-300">
                       {formatBRL(s.remainingBalanceCents)}
                     </td>
-                    <td className="py-2.5 px-4">
+                    <td className="pl-4!">
                       <ReservationStatusLabel status={s.reservation.status} />
                     </td>
-                    <td className="py-2.5 px-4">
+                    <td className="pr-0!">
                       <PaymentStatusLabel status={s.paymentStatus} />
                     </td>
                   </tr>
@@ -982,22 +1034,22 @@ export const ExcursionPassengersPanel: React.FC<ExcursionPassengersPanelProps> =
             </table>
           </div>
         )}
-      </div>
+      </section>
 
       {/* Modal/Drawer de Detalhe do Participante + Pagamentos/Estornos */}
       {selectedSummary && (
         <div
-          className="fixed inset-0 z-50 flex justify-end bg-slate-950/40"
+          className="fixed inset-0 z-50 flex justify-end bg-slate-950/70 backdrop-blur-xs"
           role="dialog"
           aria-modal="true"
         >
-          <div className="bg-white w-full max-w-xl h-full overflow-y-auto p-6 shadow-2xl space-y-6">
-            <div className="flex items-start justify-between border-b border-slate-200 pb-4">
+          <div className="bg-[#090f20]/95 backdrop-blur-2xl border-l border-white/15 text-slate-100 w-full max-w-xl h-full overflow-y-auto p-6 shadow-2xl space-y-6">
+            <div className="flex items-start justify-between border-b border-white/10 pb-4">
               <div>
-                <h3 className="font-display text-lg font-semibold text-slate-900">
+                <h3 className="font-display text-lg font-semibold text-white">
                   {selectedSummary.participant.fullName}
                 </h3>
-                <p className="text-xs text-slate-500 mt-0.5">
+                <p className="text-xs text-slate-400 mt-0.5 capitalize">
                   {selectedSummary.participant.relationship} ·{' '}
                   {selectedSummary.participant.category}
                   {selectedSummary.participant.birthDate &&
@@ -1007,7 +1059,7 @@ export const ExcursionPassengersPanel: React.FC<ExcursionPassengersPanelProps> =
               <button
                 type="button"
                 onClick={() => setSelectedSummaryId(null)}
-                className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg"
+                className="p-1.5 text-slate-400 hover:text-white rounded-lg hover:bg-white/10 transition-colors"
                 aria-label="Fechar detalhes"
               >
                 <X className="w-5 h-5" />
@@ -1015,9 +1067,9 @@ export const ExcursionPassengersPanel: React.FC<ExcursionPassengersPanelProps> =
             </div>
 
             {/* Situacao da reserva vs financeira */}
-            <div className="grid grid-cols-2 gap-4 bg-slate-50 border border-slate-200 rounded-lg p-4 text-xs">
+            <div className="grid grid-cols-2 gap-4 bg-white/[0.04] border border-white/10 rounded-xl p-4 text-xs">
               <div>
-                <span className="text-slate-500 block mb-1">Situação da reserva</span>
+                <span className="text-slate-400 block mb-1.5">Situação da reserva</span>
                 <select
                   value={selectedSummary.reservation.status}
                   onChange={(e) =>
@@ -1026,7 +1078,7 @@ export const ExcursionPassengersPanel: React.FC<ExcursionPassengersPanelProps> =
                       e.target.value as ReservationStatus
                     )
                   }
-                  className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium"
+                  className="odyssey-select text-xs! font-medium"
                 >
                   <option value="confirmada">Confirmada</option>
                   <option value="pendente">Pendente</option>
@@ -1035,7 +1087,7 @@ export const ExcursionPassengersPanel: React.FC<ExcursionPassengersPanelProps> =
                 </select>
               </div>
               <div>
-                <span className="text-slate-500 block mb-1">Situação financeira</span>
+                <span className="text-slate-400 block mb-1.5">Situação financeira</span>
                 <div className="pt-1.5">
                   <PaymentStatusLabel status={selectedSummary.paymentStatus} />
                 </div>
@@ -1043,13 +1095,13 @@ export const ExcursionPassengersPanel: React.FC<ExcursionPassengersPanelProps> =
             </div>
 
             {/* Assento */}
-            <div className="border border-slate-200 rounded-lg p-4 space-y-3">
+            <div className="bg-white/[0.04] border border-white/10 rounded-xl p-4 space-y-3">
               <div className="flex items-center justify-between">
                 <div>
-                  <span className="text-xs font-medium text-slate-700">
+                  <span className="text-xs font-medium text-slate-400">
                     Alocação de assento
                   </span>
-                  <p className="text-sm font-mono font-semibold text-slate-900 mt-0.5">
+                  <p className="text-sm font-mono font-semibold text-white mt-0.5">
                     {selectedSummary.participant.occupiesSeat
                       ? selectedSummary.participant.seatNumber
                         ? `Poltrona #${selectedSummary.participant.seatNumber}`
@@ -1063,7 +1115,7 @@ export const ExcursionPassengersPanel: React.FC<ExcursionPassengersPanelProps> =
                     <button
                       type="button"
                       onClick={() => setEditSeatOpen((v) => !v)}
-                      className="text-xs font-medium text-[#0B3B60] hover:underline"
+                      className="text-xs font-medium text-sky-300 hover:text-sky-200 hover:underline"
                     >
                       {editSeatOpen ? 'Fechar mapa' : 'Alterar assento'}
                     </button>
@@ -1071,7 +1123,7 @@ export const ExcursionPassengersPanel: React.FC<ExcursionPassengersPanelProps> =
               </div>
 
               {editSeatOpen && (
-                <div className="space-y-2 pt-2 border-t border-slate-100">
+                <div className="space-y-3 pt-3 border-t border-white/10">
                   <SeatSelector
                     totalCapacity={excursion.transport.totalCapacity}
                     blockedSeats={excursion.transport.blockedSeats}
@@ -1083,7 +1135,7 @@ export const ExcursionPassengersPanel: React.FC<ExcursionPassengersPanelProps> =
                     <button
                       type="button"
                       onClick={handleSaveSeatUpdate}
-                      className="px-3 py-1.5 bg-[#0B3B60] text-white text-xs font-medium rounded-md"
+                      className="odyssey-btn-primary px-3.5 py-1.5 text-xs"
                     >
                       Salvar poltrona
                     </button>
@@ -1094,25 +1146,25 @@ export const ExcursionPassengersPanel: React.FC<ExcursionPassengersPanelProps> =
 
             {/* Resumo Financeiro Individual */}
             <div className="grid grid-cols-3 gap-3 text-xs">
-              <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg">
-                <span className="text-slate-500 block">Contratado</span>
-                <span className="font-mono text-sm font-bold text-slate-900 tabular-nums">
+              <div className="p-3 bg-white/[0.04] border border-white/10 rounded-xl">
+                <span className="text-slate-400 block mb-1">Contratado</span>
+                <span className="font-mono text-sm font-bold text-white tabular-nums">
                   {formatBRL(selectedSummary.contractedCents)}
                 </span>
               </div>
-              <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg">
-                <span className="text-slate-500 block">Recebido líquido</span>
-                <span className="font-mono text-sm font-bold text-emerald-700 tabular-nums">
+              <div className="p-3 bg-white/[0.04] border border-white/10 rounded-xl">
+                <span className="text-slate-400 block mb-1">Recebido líquido</span>
+                <span className="font-mono text-sm font-bold text-emerald-400 tabular-nums">
                   {formatBRL(selectedSummary.netReceivedCents)}
                 </span>
               </div>
-              <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg">
-                <span className="text-slate-500 block">
+              <div className="p-3 bg-white/[0.04] border border-white/10 rounded-xl">
+                <span className="text-slate-400 block mb-1">
                   {selectedSummary.pendingRefundCents > 0
                     ? 'A devolver'
                     : 'Saldo restante'}
                 </span>
-                <span className="font-mono text-sm font-bold text-amber-700 tabular-nums">
+                <span className="font-mono text-sm font-bold text-amber-300 tabular-nums">
                   {formatBRL(
                     selectedSummary.pendingRefundCents > 0
                       ? selectedSummary.pendingRefundCents
@@ -1125,40 +1177,34 @@ export const ExcursionPassengersPanel: React.FC<ExcursionPassengersPanelProps> =
             {/* Lancar pagamento ou estorno */}
             <form
               onSubmit={handlePaymentSubmit}
-              className="border border-slate-200 rounded-lg p-4 space-y-3"
+              className="bg-white/[0.04] border border-white/10 rounded-xl p-4 space-y-3.5"
             >
-              <div className="flex items-center justify-between">
-                <h4 className="text-xs font-semibold text-slate-900">
+              <div className="flex items-center justify-between gap-2">
+                <h4 className="text-xs font-semibold text-white">
                   Registrar movimentação financeira
                 </h4>
-                <div className="flex gap-1 p-0.5 bg-slate-100 rounded-md text-[11px]">
+                <div className="view-tabs" role="group" aria-label="Tipo de movimentação">
                   <button
                     type="button"
+                    aria-pressed={payType === 'pagamento'}
                     onClick={() => {
                       setPayType('pagamento');
                       setPayAmountCents(selectedSummary.remainingBalanceCents);
                       setPayError('');
                     }}
-                    className={`px-2 py-1 rounded font-medium ${
-                      payType === 'pagamento'
-                        ? 'bg-white text-slate-900 shadow-sm'
-                        : 'text-slate-600'
-                    }`}
                   >
                     Pagamento
                   </button>
                   <button
                     type="button"
+                    aria-pressed={payType === 'estorno'}
                     onClick={() => {
                       setPayType('estorno');
-                      setPayAmountCents(selectedSummary.netReceivedCents);
+                      const firstRefundable = availableRefundOptions[0];
+                      setReversedTxId(firstRefundable?.transactionId || '');
+                      setPayAmountCents(firstRefundable?.availableToRefundCents || 0);
                       setPayError('');
                     }}
-                    className={`px-2 py-1 rounded font-medium ${
-                      payType === 'estorno'
-                        ? 'bg-white text-red-700 shadow-sm'
-                        : 'text-slate-600'
-                    }`}
                   >
                     Estorno
                   </button>
@@ -1166,14 +1212,47 @@ export const ExcursionPassengersPanel: React.FC<ExcursionPassengersPanelProps> =
               </div>
 
               {payError && (
-                <p className="text-xs text-red-600 bg-red-50 border border-red-200 rounded p-2">
+                <p className="text-xs text-red-200 bg-red-500/15 border border-red-400/30 rounded-lg p-2.5">
                   {payError}
                 </p>
               )}
 
+              {payType === 'estorno' && (
+                <div>
+                  <label className="block text-[11px] font-medium text-slate-300 mb-1">
+                    Pagamento de origem a estornar *
+                  </label>
+                  {availableRefundOptions.length === 0 ? (
+                    <p className="text-xs text-slate-400 bg-white/[0.03] border border-white/10 rounded-lg p-2.5">
+                      Nenhum pagamento com saldo disponível para estorno.
+                    </p>
+                  ) : (
+                    <select
+                      value={reversedTxId}
+                      onChange={(e) => {
+                        const nextId = e.target.value;
+                        setReversedTxId(nextId);
+                        const opt = availableRefundOptions.find(
+                          (o) => o.transactionId === nextId
+                        );
+                        if (opt) setPayAmountCents(opt.availableToRefundCents);
+                      }}
+                      className="odyssey-select text-xs!"
+                    >
+                      {availableRefundOptions.map((opt) => (
+                        <option key={opt.transactionId} value={opt.transactionId}>
+                          {formatDateBR(opt.date)} · {opt.description || 'Pagamento'} · Disponível:{' '}
+                          {formatBRL(opt.availableToRefundCents)}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </div>
+              )}
+
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                 <div>
-                  <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                  <label className="block text-[11px] font-medium text-slate-300 mb-1">
                     Valor
                   </label>
                   <MoneyInput
@@ -1182,24 +1261,24 @@ export const ExcursionPassengersPanel: React.FC<ExcursionPassengersPanelProps> =
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                  <label className="block text-[11px] font-medium text-slate-300 mb-1">
                     Data
                   </label>
                   <input
                     type="date"
                     value={payDate}
                     onChange={(e) => setPayDate(e.target.value)}
-                    className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs font-mono"
+                    className="odyssey-input text-xs! font-mono"
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                  <label className="block text-[11px] font-medium text-slate-300 mb-1">
                     Forma
                   </label>
                   <select
                     value={payMethod}
                     onChange={(e) => setPayMethod(e.target.value as PaymentMethod)}
-                    className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs"
+                    className="odyssey-select text-xs!"
                   >
                     {(Object.keys(PAYMENT_METHOD_LABELS) as PaymentMethod[]).map(
                       (m) => (
@@ -1213,7 +1292,7 @@ export const ExcursionPassengersPanel: React.FC<ExcursionPassengersPanelProps> =
               </div>
 
               <div>
-                <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                <label className="block text-[11px] font-medium text-slate-300 mb-1">
                   Descrição / Motivo
                 </label>
                 <input
@@ -1225,17 +1304,16 @@ export const ExcursionPassengersPanel: React.FC<ExcursionPassengersPanelProps> =
                       ? 'Ex: Entrada 50%, Quitação via PIX...'
                       : 'Ex: Estorno por cancelamento / ajuste...'
                   }
-                  className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-xs"
+                  className="odyssey-input text-xs!"
                 />
               </div>
 
               <div className="flex justify-end">
                 <button
                   type="submit"
-                  className={`px-4 py-2 text-xs font-medium text-white rounded-lg ${
-                    payType === 'estorno'
-                      ? 'bg-red-600 hover:bg-red-700'
-                      : 'bg-[#0B3B60] hover:bg-[#082F4F]'
+                  disabled={payType === 'estorno' && availableRefundOptions.length === 0}
+                  className={`px-4 py-2 text-xs ${
+                    payType === 'estorno' ? 'odyssey-btn-danger' : 'odyssey-btn-primary'
                   }`}
                 >
                   {payType === 'pagamento' ? 'Registrar pagamento' : 'Confirmar estorno'}
@@ -1244,33 +1322,33 @@ export const ExcursionPassengersPanel: React.FC<ExcursionPassengersPanelProps> =
             </form>
 
             {/* Historico imutavel */}
-            <div className="space-y-2">
-              <h4 className="text-xs font-semibold text-slate-900">
+            <div className="space-y-2.5">
+              <h4 className="text-xs font-semibold text-white">
                 Histórico de movimentações (auditável)
               </h4>
               {selectedSummary.transactions.length === 0 ? (
-                <p className="text-xs text-slate-500">
+                <p className="text-xs text-slate-400">
                   Nenhuma movimentação registrada ainda.
                 </p>
               ) : (
-                <div className="border border-slate-200 rounded-lg divide-y divide-slate-100">
+                <div className="bg-white/[0.03] border border-white/10 rounded-xl divide-y divide-white/10">
                   {selectedSummary.transactions.map((tx) => (
                     <div
                       key={tx.id}
                       className="px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs"
                     >
                       <div>
-                        <p className="font-medium text-slate-900">
+                        <p className="font-medium text-white">
                           {tx.type === 'estorno' ? 'Estorno: ' : ''}
                           {tx.description}
                         </p>
-                        <p className="text-[11px] text-slate-500">
+                        <p className="text-[11px] text-slate-400">
                           {formatDateBR(tx.date)} · {PAYMENT_METHOD_LABELS[tx.method]}
                         </p>
                       </div>
                       <span
                         className={`font-mono font-semibold tabular-nums ${
-                          tx.type === 'estorno' ? 'text-red-700' : 'text-emerald-700'
+                          tx.type === 'estorno' ? 'text-red-400' : 'text-emerald-400'
                         }`}
                       >
                         {tx.type === 'estorno' ? '-' : '+'}

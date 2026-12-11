@@ -12,6 +12,7 @@ import { generateId } from '../repositories/localStorageDb';
 import {
   computeContractedValueCents,
   computeParticipantFinancialSummary,
+  normalizeSeatNumber,
   validatePaymentTransaction,
   validateSeatAllocation,
 } from '../domain/rules';
@@ -99,7 +100,7 @@ export class ReservationService {
         input.status === 'cancelada' || input.status === 'lista_espera'
           ? null
           : pInput.occupiesSeat
-            ? pInput.seatNumber || null
+            ? normalizeSeatNumber(pInput.seatNumber)
             : null;
 
       if (normalizedSeat) {
@@ -271,9 +272,9 @@ export class ReservationService {
     const nextOccupiesSeat = updates.occupiesSeat ?? existing.occupiesSeat;
     const nextSeatNumber =
       updates.seatNumber !== undefined
-        ? updates.seatNumber
+        ? normalizeSeatNumber(updates.seatNumber)
         : nextOccupiesSeat
-          ? existing.seatNumber
+          ? normalizeSeatNumber(existing.seatNumber)
           : null;
 
     const seatCheck = validateSeatAllocation({
@@ -370,6 +371,7 @@ export class ReservationService {
       summary,
       type: params.type,
       amountCents: params.amountCents,
+      reversedTransactionId: params.reversedTransactionId,
     });
 
     if (!validation.valid) {

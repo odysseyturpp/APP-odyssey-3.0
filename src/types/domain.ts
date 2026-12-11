@@ -24,7 +24,9 @@ export interface DestinationLocation {
   name: string;
   city: string;
   state: string;
+  stateCode?: string;
   country: string;
+  countryCode?: string;
   displayName: string;
   lat?: number;
   lon?: number;
@@ -70,7 +72,10 @@ export interface TransportInfo {
 export interface PassengerCategoryMix {
   payingAdults: number;
   payingChildren: number;
+  /** Bebes sem assento (colo) */
   babies: number;
+  /** Bebes que ocupam assento */
+  babiesWithSeat?: number;
   freePassengers: number;
   complimentary: number;
 }
@@ -280,6 +285,16 @@ export interface PaymentTransaction {
   createdAt: string;
 }
 
+export interface RefundablePaymentOption {
+  transactionId: string;
+  date: string;
+  method: PaymentMethod;
+  description: string;
+  originalAmountCents: number;
+  refundedAmountCents: number;
+  availableToRefundCents: number;
+}
+
 export interface ParticipantFinancialSummary {
   participant: Participant;
   reservation: Reservation;
@@ -292,6 +307,7 @@ export interface ParticipantFinancialSummary {
   pendingRefundCents: number;
   paymentStatus: PaymentObligationStatus;
   transactions: PaymentTransaction[];
+  refundablePayments: RefundablePaymentOption[];
 }
 
 export interface ExcursionOccupancySummary {

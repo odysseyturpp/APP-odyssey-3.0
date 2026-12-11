@@ -108,7 +108,6 @@ export const ExcursionWizardModal: React.FC<ExcursionWizardModalProps> = ({
   const handleGoToStep = async (nextStep: 1 | 2 | 3) => {
     if (nextStep === step) return;
     if (step === 1 && nextStep > 1) {
-      // Salva rascunho automaticamente para habilitar calculadora e reservas com ID real
       const targetStatus = draft.status === 'ativa' ? 'ativa' : 'rascunho';
       const saved = await persistStepOne(targetStatus, true);
       if (!saved) return;
@@ -138,25 +137,25 @@ export const ExcursionWizardModal: React.FC<ExcursionWizardModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-0 sm:p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 backdrop-blur-sm p-0 sm:p-4"
       role="dialog"
       aria-modal="true"
     >
-      <div className="bg-white w-full max-w-6xl h-full sm:h-[92vh] sm:rounded-2xl shadow-2xl flex flex-col overflow-hidden border border-slate-200">
+      <div className="glass-modal w-full max-w-6xl h-full sm:h-[92vh] sm:rounded-2xl flex flex-col overflow-hidden">
         {/* Header do Wizard */}
-        <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-4 bg-white shrink-0">
+        <div className="px-5 md:px-6 py-4 border-b border-white/10 flex items-center justify-between gap-4 bg-[#070d1d]/90 shrink-0">
           <div>
-            <h2 className="font-display text-base md:text-lg font-semibold text-[#0B1F33]">
+            <h2 className="font-display text-base md:text-lg font-bold text-white">
               {draft.id ? `Editar excursão: ${draft.name || 'Rascunho'}` : 'Nova excursão'}
             </h2>
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-slate-400">
               Preencha as etapas abaixo ou salve como rascunho para continuar depois
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="p-2 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100"
+            className="p-2 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 transition-colors"
             aria-label="Fechar painel"
           >
             <X className="w-5 h-5" />
@@ -164,26 +163,34 @@ export const ExcursionWizardModal: React.FC<ExcursionWizardModalProps> = ({
         </div>
 
         {/* Barra de Progresso em 3 Etapas */}
-        <div className="px-5 py-3 bg-slate-50 border-b border-slate-200 flex items-center gap-2 overflow-x-auto shrink-0">
+        <div className="px-5 md:px-6 py-3 bg-white/[0.03] border-b border-white/10 flex items-center gap-2 overflow-x-auto shrink-0">
           {stepsMeta.map((s, idx) => {
             const isActive = step === s.num;
             const isDone = step > s.num && Boolean(draft.id);
             return (
               <React.Fragment key={s.num}>
-                {idx > 0 && <div className="h-px w-6 bg-slate-300 shrink-0" />}
+                {idx > 0 && <div className="h-px w-6 bg-white/15 shrink-0" />}
                 <button
                   type="button"
                   onClick={() => handleGoToStep(s.num)}
-                  className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors ${
+                  className={`flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-medium whitespace-nowrap transition-colors border ${
                     isActive
-                      ? 'bg-[#0B3B60] text-white'
+                      ? 'bg-blue-600 text-white border-sky-400/40 shadow-[0_4px_16px_rgba(37,99,235,0.3)]'
                       : isDone
-                        ? 'bg-[#E6F0F8] text-[#0B3B60]'
-                        : 'bg-white border border-slate-200 text-slate-600 hover:text-slate-900'
+                        ? 'bg-sky-500/15 text-sky-200 border-sky-400/30'
+                        : 'bg-white/[0.04] border-white/10 text-slate-300 hover:text-white hover:bg-white/10'
                   }`}
                 >
-                  <span className="font-mono font-semibold">
-                    {isDone ? <Check className="w-3.5 h-3.5" /> : `0${s.num}`}
+                  <span
+                    className={`w-5 h-5 rounded-md font-mono text-[11px] font-bold flex items-center justify-center ${
+                      isActive
+                        ? 'bg-white/20 text-white'
+                        : isDone
+                          ? 'bg-sky-500/30 text-sky-200'
+                          : 'bg-white/10 text-slate-300'
+                    }`}
+                  >
+                    {isDone ? <Check className="w-3 h-3" /> : s.num}
                   </span>
                   <span>{s.title}</span>
                 </button>
@@ -192,16 +199,14 @@ export const ExcursionWizardModal: React.FC<ExcursionWizardModalProps> = ({
           })}
         </div>
 
-        {/* Conteudo Rolavel da Etapa */}
-        <div className="flex-1 overflow-y-auto p-5 md:p-6 bg-[#F8FAFC]">
+        {/* Conteúdo Rolável da Etapa */}
+        <div className="flex-1 overflow-y-auto p-5 md:p-6 bg-[#060b19]/75">
           {step === 1 && (
-            <div className="bg-white border border-slate-200 rounded-xl p-5">
-              <ExcursionGeneralStep
-                draft={draft}
-                onChange={setDraft}
-                errors={errors}
-              />
-            </div>
+            <ExcursionGeneralStep
+              draft={draft}
+              onChange={setDraft}
+              errors={errors}
+            />
           )}
 
           {step === 2 && bundle && (
@@ -241,14 +246,14 @@ export const ExcursionWizardModal: React.FC<ExcursionWizardModalProps> = ({
           )}
         </div>
 
-        {/* Footer com Acoes de Navegacao */}
-        <div className="px-5 py-3.5 border-t border-slate-200 bg-white flex flex-wrap items-center justify-between gap-3 shrink-0">
+        {/* Footer com Ações de Navegação */}
+        <div className="px-5 py-3.5 border-t border-white/10 bg-[#070d1d]/90 flex flex-wrap items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-2">
             {step > 1 && (
               <button
                 type="button"
                 onClick={() => handleGoToStep((step - 1) as 1 | 2 | 3)}
-                className="inline-flex items-center gap-1 px-3.5 py-2 text-xs font-medium text-slate-700 border border-slate-300 rounded-lg hover:bg-slate-50"
+                className="odyssey-btn-outline h-9 px-3.5 text-xs"
               >
                 <ChevronLeft className="w-4 h-4" />
                 Voltar etapa
@@ -258,7 +263,7 @@ export const ExcursionWizardModal: React.FC<ExcursionWizardModalProps> = ({
               type="button"
               disabled={saving}
               onClick={handleSaveDraft}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-[#0B3B60] bg-[#E6F0F8] hover:bg-[#d7e8f5] rounded-lg transition-colors"
+              className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-medium text-sky-200 bg-sky-500/15 border border-sky-400/25 hover:bg-sky-500/25 rounded-lg transition-colors"
             >
               <Save className="w-3.5 h-3.5" />
               {draft.status === 'ativa' ? 'Salvar alterações' : 'Salvar rascunho'}
@@ -271,7 +276,7 @@ export const ExcursionWizardModal: React.FC<ExcursionWizardModalProps> = ({
                 type="button"
                 disabled={saving}
                 onClick={() => handleGoToStep((step + 1) as 1 | 2 | 3)}
-                className="inline-flex items-center gap-1 px-4 py-2 text-xs font-medium text-white bg-[#0B3B60] hover:bg-[#082F4F] rounded-lg transition-colors"
+                className="odyssey-btn-primary h-9 px-4 text-xs"
               >
                 Avançar etapa
                 <ChevronRight className="w-4 h-4" />
@@ -282,7 +287,7 @@ export const ExcursionWizardModal: React.FC<ExcursionWizardModalProps> = ({
               type="button"
               disabled={saving}
               onClick={handleFinishAndPublish}
-              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors"
+              className="inline-flex items-center gap-1.5 h-9 px-4 text-xs font-medium text-white bg-emerald-600 hover:bg-emerald-500 border border-emerald-400/30 rounded-lg transition-colors"
             >
               <Check className="w-4 h-4" />
               {draft.status === 'ativa' ? 'Concluir edição' : 'Concluir e ativar excursão'}

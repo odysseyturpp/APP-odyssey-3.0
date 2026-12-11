@@ -31,7 +31,7 @@ export const MoneyInput: React.FC<MoneyInputProps> = ({
 
   return (
     <div className={`relative flex items-center ${className}`}>
-      <span className="absolute left-3 text-xs font-medium text-slate-500 select-none pointer-events-none">
+      <span className="absolute left-3 text-xs font-medium text-slate-400 select-none pointer-events-none">
         R$
       </span>
       <input
@@ -53,7 +53,7 @@ export const MoneyInput: React.FC<MoneyInputProps> = ({
           setText(val);
           onChangeCents(parseBRLToCents(val));
         }}
-        className="w-full rounded-lg border border-slate-300 bg-white pl-9 pr-3 py-2 text-sm font-mono tabular-nums text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0B3B60]/25 focus:border-[#0B3B60] disabled:bg-slate-100 disabled:text-slate-500"
+        className="odyssey-input pl-9 pr-3 font-mono tabular-nums"
       />
     </div>
   );

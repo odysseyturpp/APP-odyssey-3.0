@@ -1,43 +1,175 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { Loader2, MapPin, Plus, X } from 'lucide-react';
-import { DestinationLocation } from '../../types/domain';
+import React, {useEffect, useMemo, useRef, useState} from 'react';
+import {useMapsLibrary} from '@vis.gl/react-google-maps';
+import {Loader2, MapPin, Plus, X} from 'lucide-react';
+import {DestinationLocation} from '../../types/domain';
 import {
   createManualDestination,
   defaultGeocodingService,
+  formatDestinationDisplayName,
+  GeocodingSearchMode,
+  resolveStateCode,
 } from '../../services/geocodingService';
+import {useGoogleMapsAvailable} from '../../lib/googleMapsContext';
+import {useGooglePlaceAutocomplete} from '../../hooks/useGooglePlaceAutocomplete';
+import {isGmpQuotaError, notifyGmpQuotaExceeded} from '../../lib/googleMapsQuota';
 
 interface DestinationAutocompleteProps {
   label: string;
   required?: boolean;
+  mode?: GeocodingSearchMode;
   value: DestinationLocation | null;
   onSelect: (location: DestinationLocation | null) => void;
   placeholder?: string;
   error?: string;
 }
 
+interface GooglePlacesBridgeProps {
+  query: string;
+  enabled: boolean;
+  mode: GeocodingSearchMode;
+  onStateChange: (state: {
+    suggestions: google.maps.places.AutocompleteSuggestion[];
+    isLoading: boolean;
+    hasError: boolean;
+    placesLib: google.maps.PlacesLibrary | null;
+    resetSession: () => void;
+  }) => void;
+}
+
+const GooglePlacesBridge: React.FC<GooglePlacesBridgeProps> = ({
+  query,
+  enabled,
+  mode,
+  onStateChange,
+}) => {
+  const placesLib = useMapsLibrary('places');
+  const requestOptions = useMemo<Partial<google.maps.places.AutocompleteRequest>>(
+    () => ({
+      language: 'pt-BR',
+      region: 'BR',
+      includedPrimaryTypes: mode === 'city' ? ['(cities)'] : undefined,
+    }),
+    [mode]
+  );
+
+  const {suggestions, isLoading, error, resetSession} = useGooglePlaceAutocomplete(
+    query,
+    enabled,
+    requestOptions
+  );
+
+  useEffect(() => {
+    onStateChange({
+      suggestions,
+      isLoading,
+      hasError: Boolean(error),
+      placesLib,
+      resetSession,
+    });
+  }, [suggestions, isLoading, error, placesLib, resetSession, onStateChange]);
+
+  return null;
+};
+
+function parseGooglePlaceToDestination(
+  place: google.maps.places.Place,
+  fallbackLabel: string
+): DestinationLocation {
+  const components = place.addressComponents ?? [];
+  const findComp = (type: string) =>
+    components.find((c) => c.types.includes(type));
+
+  const localityComp =
+    findComp('locality') || findComp('administrative_area_level_2');
+  const stateComp = findComp('administrative_area_level_1');
+  const countryComp = findComp('country');
+
+  const name = (place.displayName || localityComp?.longText || fallbackLabel).trim();
+  const city = (localityComp?.longText || name).trim();
+  const state = (stateComp?.longText || '').trim();
+  const country = (countryComp?.longText || '').trim();
+  const countryCode = countryComp?.shortText?.toUpperCase();
+  const stateCode =
+    (stateComp?.shortText && stateComp.shortText.length <= 4
+      ? stateComp.shortText.toUpperCase()
+      : undefined) || resolveStateCode(state, countryCode);
+
+  const displayName = formatDestinationDisplayName({
+    name,
+    city,
+    state,
+    stateCode,
+    country,
+  });
+
+  const loc = place.location;
+
+  return {
+    id: place.id ? `gmp_${place.id}` : `gmp_${Date.now()}`,
+    name,
+    city,
+    state,
+    stateCode,
+    country,
+    countryCode,
+    displayName,
+    lat: loc ? loc.lat() : undefined,
+    lon: loc ? loc.lng() : undefined,
+    isManual: false,
+  };
+}
+
 export const DestinationAutocomplete: React.FC<DestinationAutocompleteProps> = ({
   label,
   required = false,
+  mode = 'city',
   value,
   onSelect,
-  placeholder = 'Digite a cidade ou destino (ex: Olímpia)...',
+  placeholder = 'Digite a cidade ou destino (ex: Presidente Prudente)...',
   error,
 }) => {
+  const hasGoogleMaps = useGoogleMapsAvailable();
+
   const [query, setQuery] = useState(value?.displayName || '');
-  const [suggestions, setSuggestions] = useState<DestinationLocation[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [photonSuggestions, setPhotonSuggestions] = useState<DestinationLocation[]>([]);
+  const [photonLoading, setPhotonLoading] = useState(false);
   const [serviceError, setServiceError] = useState<string | null>(null);
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [manualMode, setManualMode] = useState(false);
   const [manualCity, setManualCity] = useState('');
   const [manualState, setManualState] = useState('');
+  const [manualStateCode, setManualStateCode] = useState('');
   const [manualCountry, setManualCountry] = useState('Brasil');
+
+  const [googleState, setGoogleState] = useState<{
+    suggestions: google.maps.places.AutocompleteSuggestion[];
+    isLoading: boolean;
+    hasError: boolean;
+    placesLib: google.maps.PlacesLibrary | null;
+    resetSession: () => void;
+  }>({
+    suggestions: [],
+    isLoading: false,
+    hasError: false,
+    placesLib: null,
+    resetSession: () => {},
+  });
+  const [selectingGooglePlace, setSelectingGooglePlace] = useState(false);
 
   const abortRef = useRef<AbortController | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
+  const prevValueDisplayRef = useRef<string | undefined>(value?.displayName);
 
   useEffect(() => {
-    setQuery(value?.displayName || '');
+    if (value) {
+      setQuery(value.displayName);
+      prevValueDisplayRef.current = value.displayName;
+    } else if (prevValueDisplayRef.current !== undefined) {
+      setQuery((current) =>
+        current === prevValueDisplayRef.current ? '' : current
+      );
+      prevValueDisplayRef.current = undefined;
+    }
   }, [value?.id, value?.displayName]);
 
   useEffect(() => {
@@ -50,11 +182,21 @@ export const DestinationAutocomplete: React.FC<DestinationAutocompleteProps> = (
     return () => document.removeEventListener('mousedown', handleOutside);
   }, []);
 
+  const shouldSearchActive =
+    dropdownOpen &&
+    !manualMode &&
+    query.trim().length >= 2 &&
+    !(value && query.trim() === value.displayName);
+
+  const useGoogleActive =
+    hasGoogleMaps && Boolean(googleState.placesLib) && !googleState.hasError;
+
+  // Fallback para OpenStreetMap (Photon) caso Google Places nao esteja ativo ou tenha erro
   useEffect(() => {
     const trimmed = query.trim();
-    if (!dropdownOpen || trimmed.length < 2 || (value && trimmed === value.displayName)) {
-      setSuggestions([]);
-      setLoading(false);
+    if (!shouldSearchActive || useGoogleActive) {
+      setPhotonSuggestions([]);
+      setPhotonLoading(false);
       return;
     }
 
@@ -63,17 +205,18 @@ export const DestinationAutocomplete: React.FC<DestinationAutocompleteProps> = (
       const controller = new AbortController();
       abortRef.current = controller;
 
-      setLoading(true);
+      setPhotonLoading(true);
       setServiceError(null);
 
       const res = await defaultGeocodingService.searchDestinations(
         trimmed,
-        controller.signal
+        controller.signal,
+        mode
       );
       if (!controller.signal.aborted) {
-        setSuggestions(res.locations);
+        setPhotonSuggestions(res.locations);
         setServiceError(res.error || null);
-        setLoading(false);
+        setPhotonLoading(false);
       }
     }, 350);
 
@@ -81,13 +224,42 @@ export const DestinationAutocomplete: React.FC<DestinationAutocompleteProps> = (
       clearTimeout(timer);
       abortRef.current?.abort();
     };
-  }, [query, dropdownOpen, value]);
+  }, [query, shouldSearchActive, useGoogleActive, mode]);
 
   const handleChooseSuggestion = (loc: DestinationLocation) => {
     onSelect(loc);
     setQuery(loc.displayName);
     setDropdownOpen(false);
     setManualMode(false);
+  };
+
+  const handleChooseGoogleSuggestion = async (
+    suggestion: google.maps.places.AutocompleteSuggestion
+  ) => {
+    if (!suggestion.placePrediction) return;
+    setSelectingGooglePlace(true);
+    try {
+      const place = suggestion.placePrediction.toPlace();
+      await place.fetchFields({
+        fields: ['id', 'displayName', 'formattedAddress', 'location', 'addressComponents'],
+      });
+      const loc = parseGooglePlaceToDestination(
+        place,
+        suggestion.placePrediction.text?.text || query.trim()
+      );
+      googleState.resetSession();
+      handleChooseSuggestion(loc);
+    } catch (err) {
+      if (isGmpQuotaError(err)) {
+        notifyGmpQuotaExceeded();
+      }
+      setServiceError(
+        'Não foi possível obter detalhes da localidade no Google Maps. Tente novamente ou insira manualmente.'
+      );
+      console.error('Place detail fetch failed:', err);
+    } finally {
+      setSelectingGooglePlace(false);
+    }
   };
 
   const handleApplyManual = () => {
@@ -97,7 +269,8 @@ export const DestinationAutocomplete: React.FC<DestinationAutocompleteProps> = (
       nameToUse,
       nameToUse,
       manualState.trim(),
-      manualCountry.trim() || 'Brasil'
+      manualCountry.trim() || 'Brasil',
+      manualStateCode.trim()
     );
     onSelect(loc);
     setQuery(loc.displayName);
@@ -105,15 +278,30 @@ export const DestinationAutocomplete: React.FC<DestinationAutocompleteProps> = (
     setDropdownOpen(false);
   };
 
+  const loading =
+    selectingGooglePlace ||
+    (useGoogleActive ? googleState.isLoading : photonLoading);
+
   return (
     <div ref={containerRef} className="relative">
-      <label className="block text-xs font-medium text-slate-700 mb-1">
-        {label}
-        {required && <span className="text-red-600"> *</span>}
-      </label>
+      {hasGoogleMaps && (
+        <GooglePlacesBridge
+          query={query}
+          enabled={shouldSearchActive && !googleState.hasError}
+          mode={mode}
+          onStateChange={setGoogleState}
+        />
+      )}
+
+      {label && (
+        <label className="block text-xs font-medium text-slate-300 mb-1">
+          {label}
+          {required && <span className="text-red-400"> *</span>}
+        </label>
+      )}
 
       <div className="relative">
-        <MapPin className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+        <MapPin className="w-4 h-4 text-sky-400/80 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
         <input
           type="text"
           value={query}
@@ -124,16 +312,13 @@ export const DestinationAutocomplete: React.FC<DestinationAutocompleteProps> = (
             setQuery(next);
             setDropdownOpen(true);
             if (value && next !== value.displayName) {
-              // Nao aceita silenciosamente texto editado sem selecionar ou confirmar manual
               onSelect(null);
             }
           }}
-          className={`w-full rounded-lg border bg-white pl-9 pr-9 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#0B3B60]/25 focus:border-[#0B3B60] ${
-            error ? 'border-red-400' : 'border-slate-300'
-          }`}
+          className={`odyssey-input pl-9 pr-9 ${error ? 'border-red-400/70' : ''}`}
         />
         {loading ? (
-          <Loader2 className="w-4 h-4 text-[#0B3B60] animate-spin absolute right-3 top-1/2 -translate-y-1/2" />
+          <Loader2 className="w-4 h-4 text-sky-400 animate-spin absolute right-3 top-1/2 -translate-y-1/2" />
         ) : (
           query && (
             <button
@@ -141,9 +326,10 @@ export const DestinationAutocomplete: React.FC<DestinationAutocompleteProps> = (
               onClick={() => {
                 setQuery('');
                 onSelect(null);
-                setSuggestions([]);
+                setPhotonSuggestions([]);
+                googleState.resetSession();
               }}
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-600"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-white"
               aria-label="Limpar destino"
             >
               <X className="w-3.5 h-3.5" />
@@ -153,12 +339,12 @@ export const DestinationAutocomplete: React.FC<DestinationAutocompleteProps> = (
       </div>
 
       {value && (
-        <p className="mt-1 text-[11px] text-slate-500">
-          Selecionado: <span className="font-medium text-slate-700">{value.displayName}</span>
+        <p className="mt-1 text-[11px] text-slate-400">
+          Localidade: <span className="font-medium text-slate-200">{value.displayName}</span>
           {value.lat !== undefined && value.lon !== undefined && (
             <span className="font-mono">
               {' '}
-              · {value.lat.toFixed(3)}, {value.lon.toFixed(3)}
+              · {value.lat.toFixed(4)}, {value.lon.toFixed(4)}
             </span>
           )}
           {value.isManual && ' · Cadastro manual'}
@@ -166,53 +352,92 @@ export const DestinationAutocomplete: React.FC<DestinationAutocompleteProps> = (
       )}
 
       {!value && query.trim().length > 0 && !manualMode && (
-        <p className="mt-1 text-[11px] text-amber-700">
-          Selecione uma sugestão da lista ou confirme como destino manual para evitar cidades incorretas.
+        <p className="mt-1 text-[11px] text-amber-300">
+          Selecione uma sugestão da lista ou confirme como cadastro manual para salvar os dados geográficos.
         </p>
       )}
 
-      {error && <p className="mt-1 text-xs text-red-600">{error}</p>}
+      {error && <p className="mt-1 text-xs text-red-400">{error}</p>}
 
       {dropdownOpen && (query.trim().length >= 2 || serviceError) && !manualMode && (
-        <div className="absolute z-30 mt-1 w-full bg-white border border-slate-200 rounded-lg shadow-lg overflow-hidden">
+        <div className="absolute z-30 mt-1 w-full bg-slate-950/95 backdrop-blur-xl border border-white/15 rounded-xl shadow-2xl overflow-hidden">
           {loading && (
-            <div className="px-3.5 py-2.5 text-xs text-slate-500">
-              Buscando sugestões de localidades...
+            <div className="px-3.5 py-2.5 text-xs text-slate-400 flex items-center gap-2">
+              <Loader2 className="w-3.5 h-3.5 animate-spin text-sky-400" />
+              Buscando sugestões reais de localidades...
             </div>
           )}
 
           {!loading && serviceError && (
-            <div className="px-3.5 py-2.5 text-xs text-amber-800 bg-amber-50 border-b border-amber-100">
+            <div className="px-3.5 py-2.5 text-xs text-amber-200 bg-amber-500/15 border-b border-amber-400/20">
               {serviceError}
             </div>
           )}
 
-          {!loading && suggestions.length > 0 && (
-            <ul className="max-h-56 overflow-y-auto divide-y divide-slate-100">
-              {suggestions.map((loc) => (
+          {!loading && useGoogleActive && googleState.suggestions.length > 0 && (
+            <ul className="max-h-60 overflow-y-auto divide-y divide-white/10">
+              {googleState.suggestions.map((suggestion, idx) => {
+                const pred = suggestion.placePrediction;
+                if (!pred) return null;
+                const mainText = pred.mainText?.text || pred.text?.text || '';
+                const secondaryText = pred.secondaryText?.text || '';
+                return (
+                  <li key={pred.placeId || `${mainText}_${idx}`}>
+                    <button
+                      type="button"
+                      onClick={() => void handleChooseGoogleSuggestion(suggestion)}
+                      className="w-full text-left px-3.5 py-2.5 hover:bg-sky-500/15 transition-colors"
+                    >
+                      <p className="text-sm font-medium text-white">
+                        {mainText}
+                      </p>
+                      {secondaryText && (
+                        <p className="text-xs text-slate-400">{secondaryText}</p>
+                      )}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+
+          {!loading && !useGoogleActive && photonSuggestions.length > 0 && (
+            <ul className="max-h-60 overflow-y-auto divide-y divide-white/10">
+              {photonSuggestions.map((loc) => (
                 <li key={loc.id}>
                   <button
                     type="button"
                     onClick={() => handleChooseSuggestion(loc)}
-                    className="w-full text-left px-3.5 py-2.5 hover:bg-[#F2F7FB] transition-colors"
+                    className="w-full text-left px-3.5 py-2.5 hover:bg-sky-500/15 transition-colors"
                   >
-                    <p className="text-sm font-medium text-slate-900">{loc.name}</p>
-                    <p className="text-xs text-slate-500">{loc.displayName}</p>
+                    <p className="text-sm font-medium text-white">
+                      {loc.name}
+                      {loc.stateCode && (
+                        <span className="ml-1.5 text-xs font-mono text-sky-400">
+                          ({loc.stateCode})
+                        </span>
+                      )}
+                    </p>
+                    <p className="text-xs text-slate-400">{loc.displayName}</p>
                   </button>
                 </li>
               ))}
             </ul>
           )}
 
-          {!loading && suggestions.length === 0 && !serviceError && query.trim().length >= 2 && (
-            <div className="px-3.5 py-2.5 text-xs text-slate-500">
-              Nenhuma sugestão exata encontrada para "{query.trim()}".
-            </div>
-          )}
+          {!loading &&
+            ((useGoogleActive && googleState.suggestions.length === 0) ||
+              (!useGoogleActive && photonSuggestions.length === 0)) &&
+            !serviceError &&
+            query.trim().length >= 2 && (
+              <div className="px-3.5 py-2.5 text-xs text-slate-400">
+                Nenhuma sugestão encontrada para "{query.trim()}".
+              </div>
+            )}
 
-          <div className="px-3.5 py-2 bg-slate-50 border-t border-slate-200 flex items-center justify-between gap-2">
-            <span className="text-[11px] text-slate-500">
-              Base OpenStreetMap (Photon)
+          <div className="px-3.5 py-2 bg-white/[0.04] border-t border-white/10 flex items-center justify-between gap-2">
+            <span className="text-[11px] text-slate-400">
+              {useGoogleActive ? 'Google Maps · Places' : 'OpenStreetMap · Photon'}
             </span>
             <button
               type="button"
@@ -220,7 +445,7 @@ export const DestinationAutocomplete: React.FC<DestinationAutocompleteProps> = (
                 setManualCity(query.trim());
                 setManualMode(true);
               }}
-              className="inline-flex items-center gap-1 text-xs font-medium text-[#0B3B60] hover:underline"
+              className="inline-flex items-center gap-1 text-xs font-medium text-sky-400 hover:underline"
             >
               <Plus className="w-3.5 h-3.5" />
               Inserir manualmente
@@ -230,49 +455,57 @@ export const DestinationAutocomplete: React.FC<DestinationAutocompleteProps> = (
       )}
 
       {manualMode && (
-        <div className="mt-2 p-3 bg-slate-50 border border-slate-200 rounded-lg space-y-2.5">
+        <div className="mt-2 p-3 bg-white/[0.04] border border-white/15 rounded-xl space-y-2.5">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-800">
-              Cadastro manual de destino
+            <span className="text-xs font-semibold text-white">
+              Cadastro manual de localidade
             </span>
             <button
               type="button"
               onClick={() => setManualMode(false)}
-              className="text-xs text-slate-500 hover:text-slate-700"
+              className="text-xs text-slate-400 hover:text-white"
             >
               Fechar
             </button>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+          <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
             <input
               type="text"
               value={manualCity}
               onChange={(e) => setManualCity(e.target.value)}
-              placeholder="Cidade / Local"
-              className="rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+              placeholder="Cidade / Localidade"
+              className="odyssey-input text-xs sm:col-span-2"
             />
             <input
               type="text"
               value={manualState}
               onChange={(e) => setManualState(e.target.value)}
-              placeholder="Estado (ex: SP)"
-              className="rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+              placeholder="Estado (ex: São Paulo)"
+              className="odyssey-input text-xs"
+            />
+            <input
+              type="text"
+              maxLength={4}
+              value={manualStateCode}
+              onChange={(e) => setManualStateCode(e.target.value.toUpperCase())}
+              placeholder="UF (ex: SP)"
+              className="odyssey-input text-xs font-mono"
             />
             <input
               type="text"
               value={manualCountry}
               onChange={(e) => setManualCountry(e.target.value)}
               placeholder="País"
-              className="rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+              className="odyssey-input text-xs sm:col-span-2"
             />
           </div>
           <div className="flex justify-end">
             <button
               type="button"
               onClick={handleApplyManual}
-              className="px-3 py-1.5 bg-[#0B3B60] text-white text-xs font-medium rounded-md hover:bg-[#082F4F]"
+              className="odyssey-btn-primary h-8 px-3 text-xs"
             >
-              Confirmar destino manual
+              Confirmar localidade manual
             </button>
           </div>
         </div>

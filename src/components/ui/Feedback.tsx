@@ -1,9 +1,7 @@
 import React, { createContext, useCallback, useContext, useState } from 'react';
 import {
-  AlertCircle,
   AlertTriangle,
   CheckCircle2,
-  Clock,
   Info,
   X,
   XCircle,
@@ -62,30 +60,30 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         {toasts.map((toast) => (
           <div
             key={toast.id}
-            className="pointer-events-auto bg-white border border-slate-200 rounded-lg shadow-lg p-3.5 flex items-start gap-3 transition-all"
+            className="pointer-events-auto glass-modal rounded-xl p-3.5 flex items-start gap-3 transition-all"
           >
             {toast.type === 'success' && (
-              <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
+              <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
             )}
             {toast.type === 'error' && (
-              <XCircle className="w-5 h-5 text-red-600 shrink-0 mt-0.5" />
+              <XCircle className="w-5 h-5 text-red-400 shrink-0 mt-0.5" />
             )}
             {toast.type === 'warning' && (
-              <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+              <AlertTriangle className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
             )}
             {toast.type === 'info' && (
-              <Info className="w-5 h-5 text-[#0F4C81] shrink-0 mt-0.5" />
+              <Info className="w-5 h-5 text-sky-400 shrink-0 mt-0.5" />
             )}
             <div className="flex-1 min-w-0">
-              <p className="text-sm font-medium text-slate-900">{toast.title}</p>
+              <p className="text-sm font-medium text-white">{toast.title}</p>
               {toast.message && (
-                <p className="text-xs text-slate-600 mt-0.5 leading-relaxed">{toast.message}</p>
+                <p className="text-xs text-slate-300 mt-0.5 leading-relaxed">{toast.message}</p>
               )}
             </div>
             <button
               type="button"
               onClick={() => dismiss(toast.id)}
-              className="text-slate-400 hover:text-slate-600 p-1 rounded"
+              className="text-slate-400 hover:text-white p-1 rounded-md hover:bg-white/10 transition-colors"
               aria-label="Fechar aviso"
             >
               <X className="w-4 h-4" />
@@ -146,34 +144,34 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 backdrop-blur-sm p-4"
       role="dialog"
       aria-modal="true"
     >
-      <div className="bg-white border border-slate-200 rounded-xl shadow-xl max-w-md w-full p-6">
+      <div className="glass-modal rounded-2xl max-w-md w-full p-6">
         <div className="flex items-start gap-3">
           <div
-            className={`p-2 rounded-lg shrink-0 ${
+            className={`p-2 rounded-lg shrink-0 border ${
               variant === 'danger'
-                ? 'bg-red-50 text-red-600'
+                ? 'bg-red-500/15 text-red-400 border-red-400/25'
                 : variant === 'warning'
-                  ? 'bg-amber-50 text-amber-600'
-                  : 'bg-[#E6F0F8] text-[#0B3B60]'
+                  ? 'bg-amber-500/15 text-amber-400 border-amber-400/25'
+                  : 'bg-sky-500/15 text-sky-400 border-sky-400/25'
             }`}
           >
             <AlertTriangle className="w-5 h-5" />
           </div>
           <div className="flex-1 min-w-0">
-            <h3 className="text-base font-semibold text-slate-900">{title}</h3>
-            <p className="text-sm text-slate-600 mt-1.5 leading-relaxed">{description}</p>
+            <h3 className="font-display text-base font-semibold text-white">{title}</h3>
+            <p className="text-sm text-slate-300 mt-1.5 leading-relaxed">{description}</p>
           </div>
         </div>
 
         {reasonFieldLabel && (
           <div className="mt-4">
-            <label className="block text-xs font-medium text-slate-700 mb-1.5">
+            <label className="block text-xs font-medium text-slate-300 mb-1.5">
               {reasonFieldLabel}
-              {reasonRequired && <span className="text-red-600"> *</span>}
+              {reasonRequired && <span className="text-red-400"> *</span>}
             </label>
             <textarea
               value={reason}
@@ -182,10 +180,10 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
                 if (error) setError('');
               }}
               rows={2}
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#0B3B60]/25 focus:border-[#0B3B60]"
+              className="odyssey-textarea"
               placeholder="Descreva brevemente o motivo..."
             />
-            {error && <p className="text-xs text-red-600 mt-1">{error}</p>}
+            {error && <p className="text-xs text-red-400 mt-1">{error}</p>}
           </div>
         )}
 
@@ -193,20 +191,20 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
           <button
             type="button"
             onClick={handleClose}
-            className="px-4 py-2 text-sm font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors whitespace-nowrap"
+            className="odyssey-btn-outline h-9 px-4 text-xs"
           >
             {cancelLabel}
           </button>
           <button
             type="button"
             onClick={handleConfirm}
-            className={`px-4 py-2 text-sm font-medium text-white rounded-lg transition-colors whitespace-nowrap ${
+            className={
               variant === 'danger'
-                ? 'bg-red-600 hover:bg-red-700'
+                ? 'odyssey-btn-danger h-9 px-4 text-xs'
                 : variant === 'warning'
-                  ? 'bg-amber-600 hover:bg-amber-700'
-                  : 'bg-[#0B3B60] hover:bg-[#082F4F]'
-            }`}
+                  ? 'inline-flex items-center justify-center rounded-[0.55rem] bg-amber-600 hover:bg-amber-500 border border-amber-400/30 text-white font-medium h-9 px-4 text-xs transition-colors whitespace-nowrap'
+                  : 'odyssey-btn-primary h-9 px-4 text-xs'
+            }
           >
             {confirmLabel}
           </button>
@@ -222,37 +220,37 @@ export const ExcursionStatusLabel: React.FC<{ status: ExcursionComputedStatus }>
   switch (status) {
     case 'proxima':
       return (
-        <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#0B3B60] whitespace-nowrap">
-          <Clock className="w-3.5 h-3.5 text-[#1664A3]" />
+        <span className="status-badge status-scheduled">
+          <span className="dot" />
           Próxima
         </span>
       );
     case 'em_andamento':
       return (
-        <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-700 whitespace-nowrap">
-          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+        <span className="status-badge status-confirmed">
+          <span className="dot" />
           Em andamento
         </span>
       );
     case 'realizada':
       return (
-        <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 whitespace-nowrap">
-          <CheckCircle2 className="w-3.5 h-3.5 text-slate-500" />
+        <span className="status-badge status-neutral">
+          <span className="dot" />
           Realizada
         </span>
       );
     case 'cancelada':
       return (
-        <span className="inline-flex items-center gap-1.5 text-xs font-medium text-red-700 whitespace-nowrap">
-          <XCircle className="w-3.5 h-3.5 text-red-600" />
+        <span className="status-badge status-cancelled">
+          <span className="dot" />
           Cancelada
         </span>
       );
     case 'rascunho':
     default:
       return (
-        <span className="inline-flex items-center gap-1.5 text-xs font-medium text-amber-700 whitespace-nowrap">
-          <AlertCircle className="w-3.5 h-3.5 text-amber-600" />
+        <span className="status-badge status-attention">
+          <span className="dot" />
           Rascunho
         </span>
       );
@@ -263,30 +261,30 @@ export const ReservationStatusLabel: React.FC<{ status: ReservationStatus }> = (
   switch (status) {
     case 'confirmada':
       return (
-        <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-700 whitespace-nowrap">
-          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+        <span className="status-badge status-confirmed">
+          <span className="dot" />
           Confirmada
         </span>
       );
     case 'pendente':
       return (
-        <span className="inline-flex items-center gap-1.5 text-xs font-medium text-amber-700 whitespace-nowrap">
-          <Clock className="w-3.5 h-3.5 text-amber-600" />
+        <span className="status-badge status-attention">
+          <span className="dot" />
           Pendente
         </span>
       );
     case 'lista_espera':
       return (
-        <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#0F4C81] whitespace-nowrap">
-          <Clock className="w-3.5 h-3.5 text-[#1664A3]" />
+        <span className="status-badge status-scheduled">
+          <span className="dot" />
           Lista de espera
         </span>
       );
     case 'cancelada':
     default:
       return (
-        <span className="inline-flex items-center gap-1.5 text-xs font-medium text-red-700 whitespace-nowrap">
-          <XCircle className="w-3.5 h-3.5 text-red-600" />
+        <span className="status-badge status-cancelled">
+          <span className="dot" />
           Cancelada
         </span>
       );
@@ -297,37 +295,37 @@ export const PaymentStatusLabel: React.FC<{ status: PaymentObligationStatus }> =
   switch (status) {
     case 'pago_integralmente':
       return (
-        <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-700 whitespace-nowrap">
-          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+        <span className="status-badge status-confirmed">
+          <span className="dot" />
           Pago integralmente
         </span>
       );
     case 'parcialmente_pago':
       return (
-        <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#0F4C81] whitespace-nowrap">
-          <Clock className="w-3.5 h-3.5 text-[#1664A3]" />
+        <span className="status-badge status-scheduled">
+          <span className="dot" />
           Parcialmente pago
         </span>
       );
     case 'devolucao_pendente':
       return (
-        <span className="inline-flex items-center gap-1.5 text-xs font-medium text-red-700 whitespace-nowrap">
-          <AlertTriangle className="w-3.5 h-3.5 text-red-600" />
+        <span className="status-badge status-cancelled">
+          <span className="dot" />
           Devolução pendente
         </span>
       );
     case 'cancelado':
       return (
-        <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 whitespace-nowrap">
-          <XCircle className="w-3.5 h-3.5 text-slate-400" />
+        <span className="status-badge status-neutral">
+          <span className="dot" />
           Cancelado
         </span>
       );
     case 'pendente':
     default:
       return (
-        <span className="inline-flex items-center gap-1.5 text-xs font-medium text-amber-700 whitespace-nowrap">
-          <AlertCircle className="w-3.5 h-3.5 text-amber-600" />
+        <span className="status-badge status-attention">
+          <span className="dot" />
           Pendente
         </span>
       );

@@ -1,24 +1,43 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Briefcase,
   Bus,
-  ChevronLeft,
+  CalendarDays,
   ChevronRight,
+  Compass,
   LayoutDashboard,
+  Menu,
+  PanelLeftClose,
+  PanelLeftOpen,
   Plus,
+  Search,
   Users,
   Wallet,
+  X,
 } from 'lucide-react';
 import { AppRoute } from '../../types/domain';
+import {
+  defaultExcursionService,
+  ExcursionOverviewItem,
+} from '../../services/excursionService';
+import { formatDateBR } from '../../domain/dates';
+import { ExcursionStatusLabel } from '../ui/Feedback';
+
+export interface BreadcrumbItem {
+  label: string;
+  onClick?: () => void;
+}
 
 interface AppShellProps {
   currentRoute: AppRoute;
   pageTitle: string;
-  breadcrumbs?: string[];
+  breadcrumbs?: BreadcrumbItem[];
   primaryAction?: {
     label: string;
     onClick: () => void;
   };
+  refreshToken?: number;
+  onSearchSelectExcursion?: (excursionId: string) => void;
   onNavigate: (route: AppRoute) => void;
   children: React.ReactNode;
 }
@@ -27,16 +46,20 @@ interface NavItem {
   id: AppRoute;
   label: string;
   icon: React.ComponentType<{ className?: string }>;
+  group: 'operacao' | 'expansao';
   future?: boolean;
 }
 
 const NAV_ITEMS: NavItem[] = [
-  { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
-  { id: 'excursoes', label: 'Excursões', icon: Bus },
-  { id: 'pacotes', label: 'Pacotes', icon: Briefcase, future: true },
-  { id: 'clientes', label: 'Clientes', icon: Users },
-  { id: 'financeiro', label: 'Financeiro', icon: Wallet, future: true },
+  { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, group: 'operacao' },
+  { id: 'excursoes', label: 'Excursões', icon: Bus, group: 'operacao' },
+  { id: 'clientes', label: 'Clientes', icon: Users, group: 'operacao' },
+  { id: 'pacotes', label: 'Pacotes', icon: Briefcase, group: 'expansao', future: true },
+  { id: 'financeiro', label: 'Financeiro', icon: Wallet, group: 'expansao', future: true },
 ];
+
+const OFFICIAL_LOGO_URL = '/assets/aistudio/nome_e_logo_sem_fundo_61d70353.png';
+const EMBLEM_LOGO_URL = '/assets/aistudio/perfil_3b9e45de.jpeg';
 
 export const OdysseyLogoMark: React.FC<{ className?: string }> = ({
   className = 'w-8 h-8',
@@ -73,140 +96,294 @@ export const AppShell: React.FC<AppShellProps> = ({
   pageTitle,
   breadcrumbs,
   primaryAction,
+  refreshToken = 0,
+  onSearchSelectExcursion,
   onNavigate,
   children,
 }) => {
   const [collapsed, setCollapsed] = useState(false);
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const [logoFailed, setLogoFailed] = useState(false);
+  const [emblemFailed, setEmblemFailed] = useState(false);
+
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchItems, setSearchItems] = useState<ExcursionOverviewItem[]>([]);
+  const [searchLoading, setSearchLoading] = useState(false);
 
   const isNavActive = (itemId: AppRoute) => {
     if (itemId === 'excursoes' && currentRoute === 'excursao-detalhe') return true;
     return currentRoute === itemId;
   };
 
-  return (
-    <div className="min-h-screen flex flex-col md:flex-row bg-[#F5F8FB] text-[#0B1F33]">
-      {/* Desktop Sidebar */}
-      <aside
-        className={`hidden md:flex flex-col shrink-0 bg-[#072A45] text-white border-r border-[#0B3B60] transition-[width] duration-200 ${
-          collapsed ? 'w-[72px]' : 'w-60'
-        }`}
-      >
-        <div className="h-16 flex items-center justify-between px-4 border-b border-white/10">
-          <button
-            type="button"
-            onClick={() => onNavigate('dashboard')}
-            className="flex items-center gap-2.5 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-white/40 rounded-lg"
-          >
-            <OdysseyLogoMark className="w-8 h-8 shrink-0" />
-            {!collapsed && (
-              <span className="font-display font-bold text-base tracking-tight text-white whitespace-nowrap">
-                Odyssey Tur
-              </span>
-            )}
-          </button>
-          <button
-            type="button"
-            onClick={() => setCollapsed((c) => !c)}
-            className="p-1.5 rounded-md text-slate-300 hover:text-white hover:bg-white/10 transition-colors"
-            title={collapsed ? 'Expandir menu' : 'Recolher menu'}
-            aria-label={collapsed ? 'Expandir menu lateral' : 'Recolher menu lateral'}
-          >
-            {collapsed ? (
-              <ChevronRight className="w-4 h-4" />
-            ) : (
-              <ChevronLeft className="w-4 h-4" />
-            )}
-          </button>
-        </div>
+  const mainItems = NAV_ITEMS.filter((i) => i.group === 'operacao');
+  const expansionItems = NAV_ITEMS.filter((i) => i.group === 'expansao');
 
-        <nav className="flex-1 px-2.5 py-4 space-y-1" aria-label="Menu principal">
-          {NAV_ITEMS.map((item) => {
-            const Icon = item.icon;
-            const active = isNavActive(item.id);
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => onNavigate(item.id)}
-                title={collapsed ? item.label : undefined}
-                className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors whitespace-nowrap ${
-                  active
-                    ? 'bg-[#0F4C81] text-white'
-                    : 'text-slate-200/85 hover:text-white hover:bg-white/10'
-                }`}
-              >
-                <Icon className="w-4 h-4 shrink-0" />
-                {!collapsed && (
-                  <span className="flex-1 text-left truncate">{item.label}</span>
-                )}
-                {!collapsed && item.future && (
-                  <span className="text-[11px] font-normal text-sky-200/70">Em breve</span>
-                )}
-              </button>
-            );
-          })}
+  const todayFormatted = useMemo(() => {
+    try {
+      return new Intl.DateTimeFormat('pt-BR', {
+        weekday: 'short',
+        day: '2-digit',
+        month: 'short',
+      }).format(new Date());
+    } catch {
+      return '';
+    }
+  }, []);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setSearchOpen((prev) => !prev);
+      } else if (e.key === 'Escape' && searchOpen) {
+        setSearchOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [searchOpen]);
+
+  useEffect(() => {
+    if (!searchOpen) return;
+    let active = true;
+    setSearchLoading(true);
+    defaultExcursionService
+      .listOverviews()
+      .then((list) => {
+        if (active) setSearchItems(list);
+      })
+      .finally(() => {
+        if (active) setSearchLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [searchOpen, refreshToken]);
+
+  const filteredSearch = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return searchItems.slice(0, 8);
+    return searchItems
+      .filter((item) => {
+        const exc = item.excursion;
+        const dest = exc.primaryDestination
+          ? `${exc.primaryDestination.city} ${exc.primaryDestination.state}`
+          : '';
+        return (
+          exc.name.toLowerCase().includes(q) ||
+          dest.toLowerCase().includes(q) ||
+          (exc.originCity || '').toLowerCase().includes(q)
+        );
+      })
+      .slice(0, 12);
+  }, [searchItems, searchQuery]);
+
+  const handleNavClick = (route: AppRoute) => {
+    onNavigate(route);
+    setMobileOpen(false);
+  };
+
+  const renderNavLink = (item: NavItem) => {
+    const Icon = item.icon;
+    const active = isNavActive(item.id);
+    return (
+      <button
+        key={item.id}
+        type="button"
+        onClick={() => handleNavClick(item.id)}
+        title={collapsed ? item.label : undefined}
+        className={`nav-link ${active ? 'active' : ''}`}
+      >
+        <Icon className="shrink-0" />
+        <span className="nav-text truncate">{item.label}</span>
+        {item.future && <span className="nav-badge">Em breve</span>}
+      </button>
+    );
+  };
+
+  return (
+    <div
+      className={`app-shell ${collapsed ? 'collapsed' : ''} ${
+        mobileOpen ? 'mobile-open' : ''
+      }`}
+    >
+      {/* Mobile Backdrop */}
+      <div
+        className="sidebar-backdrop"
+        onClick={() => setMobileOpen(false)}
+        aria-hidden="true"
+      />
+
+      {/* Fixed Glass Sidebar */}
+      <aside className="sidebar" aria-label="Navegação lateral">
+        <a
+          href="#dashboard"
+          onClick={(e) => {
+            e.preventDefault();
+            handleNavClick('dashboard');
+          }}
+          className="brand"
+          aria-label="Odyssey Tur — Ir para o Dashboard"
+        >
+          <div className="brand-full">
+            {!logoFailed ? (
+              <img
+                src={OFFICIAL_LOGO_URL}
+                alt="Odyssey Tur"
+                onError={() => setLogoFailed(true)}
+                className="brand-logo-img"
+              />
+            ) : (
+              <div className="flex items-center gap-2.5">
+                <OdysseyLogoMark className="w-8 h-8 shrink-0" />
+                <span className="font-display font-bold text-base tracking-tight text-white whitespace-nowrap">
+                  Odyssey Tur
+                </span>
+              </div>
+            )}
+          </div>
+
+          {!emblemFailed ? (
+            <img
+              src={EMBLEM_LOGO_URL}
+              alt="Odyssey Tur"
+              onError={() => setEmblemFailed(true)}
+              className="brand-emblem"
+            />
+          ) : (
+            <div className="brand-emblem flex items-center justify-center bg-blue-600/20">
+              <OdysseyLogoMark className="w-7 h-7" />
+            </div>
+          )}
+        </a>
+
+        <nav className="sidebar-nav" aria-label="Menu principal">
+          <div className="nav-label">Principal</div>
+          {mainItems.map(renderNavLink)}
+
+          <div className="nav-label">Expansão</div>
+          {expansionItems.map(renderNavLink)}
         </nav>
 
-        {!collapsed && (
-          <div className="px-4 py-3 border-t border-white/10 text-xs text-sky-100/65">
-            Gestão de Excursões
-          </div>
-        )}
-      </aside>
-
-      {/* Main Content Area */}
-      <div className="flex-1 flex flex-col min-w-0 pb-16 md:pb-0">
-        {/* Top Header */}
-        <header className="h-14 md:h-16 bg-white border-b border-slate-200 px-4 md:px-6 flex items-center justify-between gap-4 shrink-0">
-          <div className="flex items-center gap-3 min-w-0">
-            <button
-              type="button"
-              onClick={() => onNavigate('dashboard')}
-              className="md:hidden flex items-center gap-2 shrink-0"
-              aria-label="Ir para o Dashboard"
-            >
-              <OdysseyLogoMark className="w-7 h-7" />
-            </button>
-            <div className="min-w-0">
-              {breadcrumbs && breadcrumbs.length > 0 && (
-                <div className="hidden sm:flex items-center gap-1.5 text-xs text-slate-500 truncate">
-                  {breadcrumbs.map((crumb, idx) => (
-                    <React.Fragment key={idx}>
-                      {idx > 0 && <span aria-hidden="true">/</span>}
-                      <span className="truncate">{crumb}</span>
-                    </React.Fragment>
-                  ))}
-                </div>
-              )}
-              <h1 className="font-display text-base md:text-lg font-semibold text-[#0B1F33] truncate">
-                {pageTitle}
-              </h1>
+        <div className="sidebar-footer">
+          <div className="sidebar-help">
+            <Compass className="w-4 h-4" />
+            <div>
+              <span className="font-medium text-slate-200 block">Odyssey Tur</span>
+              <small>Operação de Excursões</small>
             </div>
           </div>
 
-          {primaryAction && (
+          <button
+            type="button"
+            onClick={() => setCollapsed((c) => !c)}
+            className="sidebar-collapse"
+            title={collapsed ? 'Expandir barra lateral' : 'Recolher barra lateral'}
+            aria-label={collapsed ? 'Expandir barra lateral' : 'Recolher barra lateral'}
+          >
+            {collapsed ? (
+              <PanelLeftOpen className="w-4 h-4 shrink-0" />
+            ) : (
+              <PanelLeftClose className="w-4 h-4 shrink-0" />
+            )}
+            <span className="collapse-label">
+              {collapsed ? 'Expandir' : 'Recolher barra'}
+            </span>
+          </button>
+        </div>
+      </aside>
+
+      {/* Main Content Shell */}
+      <div className="main-shell">
+        <header className="topbar">
+          <div className="topbar-title">
             <button
               type="button"
-              onClick={primaryAction.onClick}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 md:px-4 md:py-2 bg-[#0B3B60] hover:bg-[#082F4F] text-white text-xs md:text-sm font-medium rounded-lg transition-colors whitespace-nowrap shrink-0"
+              onClick={() => setMobileOpen((o) => !o)}
+              className="mobile-trigger"
+              aria-label="Abrir menu"
             >
-              <Plus className="w-4 h-4 shrink-0" />
-              <span>{primaryAction.label}</span>
+              <Menu className="w-5 h-5" />
             </button>
-          )}
+
+            <Compass className="w-[18px] h-[18px] desktop-topbar-icon shrink-0" />
+
+            {!emblemFailed ? (
+              <img
+                src={EMBLEM_LOGO_URL}
+                alt="Odyssey Tur"
+                onError={() => setEmblemFailed(true)}
+                className="mobile-brand-mark"
+              />
+            ) : null}
+
+            <div className="topbar-title-text">
+              <span className="topbar-brand-kicker">Odyssey Tur</span>
+              {breadcrumbs && breadcrumbs.length > 0 && (
+                <nav
+                  className="hidden sm:flex items-center gap-1.5 text-[11px] font-normal text-slate-400 truncate mb-0.5"
+                  aria-label="Caminho de navegação"
+                >
+                  {breadcrumbs.map((crumb, idx) => (
+                    <React.Fragment key={idx}>
+                      {idx > 0 && <span aria-hidden="true">/</span>}
+                      {crumb.onClick ? (
+                        <button
+                          type="button"
+                          onClick={crumb.onClick}
+                          className="hover:text-sky-300 hover:underline transition-colors truncate"
+                        >
+                          {crumb.label}
+                        </button>
+                      ) : (
+                        <span className="truncate">{crumb.label}</span>
+                      )}
+                    </React.Fragment>
+                  ))}
+                </nav>
+              )}
+              <span className="topbar-page-name">{pageTitle}</span>
+            </div>
+          </div>
+
+          <div className="topbar-tools">
+            <button
+              type="button"
+              onClick={() => setSearchOpen(true)}
+              className="search-trigger"
+              aria-label="Busca rápida de excursões"
+            >
+              <Search className="w-3.5 h-3.5 shrink-0" />
+              <span>Buscar excursões...</span>
+              <kbd>Ctrl K</kbd>
+            </button>
+
+            {todayFormatted && (
+              <div className="topbar-date">
+                <CalendarDays className="w-3.5 h-3.5 text-sky-400" />
+                <span className="capitalize">{todayFormatted}</span>
+              </div>
+            )}
+
+            {primaryAction && (
+              <button
+                type="button"
+                onClick={primaryAction.onClick}
+                className="odyssey-btn-primary h-9 px-3.5 text-xs"
+              >
+                <Plus className="w-4 h-4 shrink-0" />
+                <span>{primaryAction.label}</span>
+              </button>
+            )}
+          </div>
         </header>
 
-        {/* Main Viewport */}
-        <main className="flex-1 p-4 md:p-6 max-w-[1440px] w-full mx-auto">
-          {children}
-        </main>
+        <main className="page-content">{children}</main>
       </div>
 
-      {/* Mobile Compact Bottom Navigation (<= 15% viewport height) */}
-      <nav
-        className="md:hidden fixed bottom-0 inset-x-0 z-40 h-14 bg-white border-t border-slate-200 grid grid-cols-5"
-        aria-label="Navegação mobile"
-      >
+      {/* Mobile Bottom Navigation */}
+      <nav className="mobile-bottom-nav" aria-label="Navegação mobile">
         {NAV_ITEMS.map((item) => {
           const Icon = item.icon;
           const active = isNavActive(item.id);
@@ -214,17 +391,114 @@ export const AppShell: React.FC<AppShellProps> = ({
             <button
               key={item.id}
               type="button"
-              onClick={() => onNavigate(item.id)}
-              className={`flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors min-h-[44px] ${
-                active ? 'text-[#0B3B60]' : 'text-slate-500 hover:text-slate-800'
-              }`}
+              onClick={() => handleNavClick(item.id)}
+              className={`mobile-tab ${active ? 'active' : ''}`}
             >
-              <Icon className={`w-4 h-4 ${active ? 'text-[#0B3B60]' : 'text-slate-400'}`} />
+              <Icon className="w-[18px] h-[18px]" />
               <span className="truncate max-w-full px-1">{item.label}</span>
             </button>
           );
         })}
       </nav>
+
+      {/* Quick Search Modal (Ctrl+K) */}
+      {searchOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-start justify-center bg-slate-950/75 backdrop-blur-sm p-4 pt-16 md:pt-24"
+          onClick={() => setSearchOpen(false)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Busca rápida de excursões"
+        >
+          <div
+            className="glass-modal rounded-2xl w-full max-w-xl p-5 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <h2 className="font-display text-sm font-semibold text-white">
+                  Busca rápida de excursões
+                </h2>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  Pesquise por nome da viagem, destino ou cidade de origem.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSearchOpen(false)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 transition-colors"
+                aria-label="Fechar busca"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="relative">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                autoFocus
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Digite o nome ou destino..."
+                className="search-input pl-9"
+              />
+            </div>
+
+            {searchLoading ? (
+              <div className="py-8 text-center text-xs text-slate-400">
+                Carregando excursões...
+              </div>
+            ) : filteredSearch.length === 0 ? (
+              <div className="py-8 text-center text-xs text-slate-400">
+                Nenhuma excursão encontrada para "{searchQuery}".
+              </div>
+            ) : (
+              <div className="search-results">
+                {filteredSearch.map((item) => {
+                  const dest = item.excursion.primaryDestination
+                    ? `${item.excursion.primaryDestination.city}${
+                        item.excursion.primaryDestination.state
+                          ? `/${item.excursion.primaryDestination.state}`
+                          : ''
+                      }`
+                    : 'Destino a definir';
+                  return (
+                    <button
+                      key={item.excursion.id}
+                      type="button"
+                      onClick={() => {
+                        setSearchOpen(false);
+                        setSearchQuery('');
+                        if (onSearchSelectExcursion) {
+                          onSearchSelectExcursion(item.excursion.id);
+                        } else {
+                          onNavigate('excursoes');
+                        }
+                      }}
+                    >
+                      <Bus className="w-4 h-4 text-sky-400 shrink-0" />
+                      <span>
+                        <strong className="font-medium text-white block truncate">
+                          {item.excursion.name}
+                        </strong>
+                        <small>
+                          {dest} • Saída {formatDateBR(item.excursion.departureDate)} •{' '}
+                          {item.occupancy.confirmedSeatsCount +
+                            item.occupancy.pendingSeatsCount}
+                          /{item.occupancy.operationalCapacity} vagas
+                        </small>
+                      </span>
+                      <ExcursionStatusLabel status={item.computedStatus} />
+                      <ChevronRight className="w-4 h-4 text-slate-500 shrink-0" />
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 };

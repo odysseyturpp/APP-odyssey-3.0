@@ -18,10 +18,10 @@ import {
   PricingConfig,
   StaffRole,
 } from '../../types/domain';
+import { calculateExcursionDays } from '../../domain/dates';
 import {
   calculateDriverCostCents,
   calculateStaffCostCents,
-  derivePassengerMixFromBookings,
   evaluateExcursionPricing,
 } from '../../domain/pricingEngine';
 import { formatBRL } from '../../domain/money';
@@ -123,17 +123,28 @@ export const ExcursionCalculatorPanel: React.FC<ExcursionCalculatorPanelProps> =
   const [useSimulatedMix, setUseSimulatedMix] = useState<boolean>(
     Boolean(excursion.pricingConfig.simulatedMix)
   );
+  const tripDays = calculateExcursionDays(
+    excursion.departureDate,
+    excursion.returnDate
+  );
+
   const [simMix, setSimMix] = useState<PassengerCategoryMix>(
-    excursion.pricingConfig.simulatedMix ?? {
-      payingAdults: Math.max(
-        realMix.payingAdults,
-        excursion.pricingConfig.minTargetPassengers || 20
-      ),
-      payingChildren: realMix.payingChildren,
-      babies: realMix.babies,
-      freePassengers: realMix.freePassengers,
-      complimentary: realMix.complimentary,
-    }
+    excursion.pricingConfig.simulatedMix
+      ? {
+          ...excursion.pricingConfig.simulatedMix,
+          babiesWithSeat: excursion.pricingConfig.simulatedMix.babiesWithSeat ?? 0,
+        }
+      : {
+          payingAdults: Math.max(
+            realMix.payingAdults,
+            excursion.pricingConfig.minTargetPassengers || 20
+          ),
+          payingChildren: realMix.payingChildren,
+          babies: realMix.babies,
+          babiesWithSeat: realMix.babiesWithSeat ?? 0,
+          freePassengers: realMix.freePassengers,
+          complimentary: realMix.complimentary,
+        }
   );
 
   const [customOccupancy, setCustomOccupancy] = useState<number>(
@@ -160,7 +171,7 @@ export const ExcursionCalculatorPanel: React.FC<ExcursionCalculatorPanelProps> =
   const [driverName, setDriverName] = useState('');
   const [driverCount, setDriverCount] = useState(1);
   const [driverDailyRateCents, setDriverDailyRateCents] = useState(0);
-  const [driverDays, setDriverDays] = useState(Math.max(1, excursion.nightsCount + 1));
+  const [driverDays, setDriverDays] = useState(tripDays);
   const [driverOvertimeCents, setDriverOvertimeCents] = useState(0);
   const [driverMealsCents, setDriverMealsCents] = useState(0);
   const [driverLodgingCents, setDriverLodgingCents] = useState(0);
@@ -172,7 +183,7 @@ export const ExcursionCalculatorPanel: React.FC<ExcursionCalculatorPanelProps> =
   const [staffRole, setStaffRole] = useState<StaffRole>('guia');
   const [staffCount, setStaffCount] = useState(1);
   const [staffDailyRateCents, setStaffDailyRateCents] = useState(0);
-  const [staffDays, setStaffDays] = useState(Math.max(1, excursion.nightsCount + 1));
+  const [staffDays, setStaffDays] = useState(tripDays);
   const [staffMealsCents, setStaffMealsCents] = useState(0);
   const [staffLodgingCents, setStaffLodgingCents] = useState(0);
   const [staffTransportCents, setStaffTransportCents] = useState(0);
@@ -189,6 +200,8 @@ export const ExcursionCalculatorPanel: React.FC<ExcursionCalculatorPanelProps> =
     return evaluateExcursionPricing({
       excursion: {
         nightsCount: excursion.nightsCount,
+        departureDate: excursion.departureDate,
+        returnDate: excursion.returnDate,
         transport: excursion.transport,
         pricingConfig: config,
       },
@@ -196,7 +209,16 @@ export const ExcursionCalculatorPanel: React.FC<ExcursionCalculatorPanelProps> =
       passengerMix: activeMix,
       customOccupancyCount: customOccupancy,
     });
-  }, [excursion.nightsCount, excursion.transport, config, costs, activeMix, customOccupancy]);
+  }, [
+    excursion.nightsCount,
+    excursion.departureDate,
+    excursion.returnDate,
+    excursion.transport,
+    config,
+    costs,
+    activeMix,
+    customOccupancy,
+  ]);
 
   const handlePersistConfig = async (
     nextConfig: PricingConfig,
@@ -236,7 +258,7 @@ export const ExcursionCalculatorPanel: React.FC<ExcursionCalculatorPanelProps> =
     setDriverName('');
     setDriverCount(1);
     setDriverDailyRateCents(0);
-    setDriverDays(Math.max(1, excursion.nightsCount + 1));
+    setDriverDays(tripDays);
     setDriverOvertimeCents(0);
     setDriverMealsCents(0);
     setDriverLodgingCents(0);
@@ -246,7 +268,7 @@ export const ExcursionCalculatorPanel: React.FC<ExcursionCalculatorPanelProps> =
     setStaffRole('guia');
     setStaffCount(1);
     setStaffDailyRateCents(0);
-    setStaffDays(Math.max(1, excursion.nightsCount + 1));
+    setStaffDays(tripDays);
     setStaffMealsCents(0);
     setStaffLodgingCents(0);
     setStaffTransportCents(0);
@@ -404,84 +426,87 @@ export const ExcursionCalculatorPanel: React.FC<ExcursionCalculatorPanelProps> =
   return (
     <div className="space-y-6">
       {/* 10.7 Resumo da Calculadora */}
-      <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-white border border-slate-200 rounded-xl p-4">
-          <p className="text-xs font-medium text-slate-500">Custo total previsto</p>
-          <p className="mt-1 font-display text-xl font-bold text-slate-900 tabular-nums">
+      <section className="metrics metrics-4 mb-0!">
+        <div className="metric">
+          <div className="metric-label">Custo total previsto</div>
+          <div className="metric-value money-value tabular-nums">
             {formatBRL(evaluation.totalCostsCents)}
-          </p>
-          <p className="mt-1 text-[11px] text-slate-500 tabular-nums">
+          </div>
+          <div className="metric-caption tabular-nums">
             Fixo: {formatBRL(evaluation.fixedCostsCents)} · Var.:{' '}
             {formatBRL(evaluation.variableCostsCents)}
-          </p>
+          </div>
         </div>
 
-        <div className="bg-white border border-slate-200 rounded-xl p-4">
-          <p className="text-xs font-medium text-slate-500">Preço sugerido / Atual</p>
-          <div className="mt-1 flex items-baseline gap-2">
-            <span className="font-display text-xl font-bold text-[#0B3B60] tabular-nums">
-              {formatBRL(evaluation.suggestedPriceCents)}
-            </span>
-            <span className="text-xs text-slate-500 font-mono tabular-nums">
+        <div className="metric">
+          <div className="metric-label">Preço sugerido / Atual</div>
+          <div className="metric-value money-value text-sky-300! flex items-baseline gap-1.5 tabular-nums">
+            <span>{formatBRL(evaluation.suggestedPriceCents)}</span>
+            <span className="text-xs text-slate-400 font-mono font-normal tabular-nums">
               / {formatBRL(evaluation.currentSalePriceCents)}
             </span>
           </div>
-          <p className="mt-1 text-[11px] text-slate-500 tabular-nums">
+          <div className="metric-caption tabular-nums">
+            {config.childSalePriceCents > 0 || activeMix.payingChildren > 0
+              ? `Criança: ${formatBRL(evaluation.suggestedChildPriceCents)} / ${formatBRL(
+                  evaluation.effectiveChildPriceCents
+                )} · `
+              : ''}
             Custo/pagante: {formatBRL(evaluation.costPerPayingPassengerCents)}
-          </p>
+          </div>
         </div>
 
-        <div className="bg-white border border-slate-200 rounded-xl p-4">
-          <p className="text-xs font-medium text-slate-500">Lucro e Margem projetados</p>
-          <p
-            className={`mt-1 font-display text-xl font-bold tabular-nums ${
-              evaluation.projectedProfitCents >= 0 ? 'text-emerald-700' : 'text-red-700'
+        <div className="metric">
+          <div className="metric-label">Lucro e Margem projetados</div>
+          <div
+            className={`metric-value money-value tabular-nums ${
+              evaluation.projectedProfitCents >= 0 ? 'positive' : 'danger-text'
             }`}
           >
             {formatBRL(evaluation.projectedProfitCents)}
-          </p>
-          <p className="mt-1 text-[11px] text-slate-600 font-mono tabular-nums">
+          </div>
+          <div className="metric-caption font-mono tabular-nums">
             Margem: {evaluation.marginPercent.toFixed(1)}% · Markup:{' '}
             {evaluation.markupPercent.toFixed(1)}%
-          </p>
+          </div>
         </div>
 
-        <div className="bg-white border border-slate-200 rounded-xl p-4">
-          <p className="text-xs font-medium text-slate-500">Ponto de equilíbrio</p>
-          <p className="mt-1 font-display text-xl font-bold text-slate-900 tabular-nums">
+        <div className="metric">
+          <div className="metric-label">Ponto de equilíbrio</div>
+          <div className="metric-value money-value tabular-nums">
             {evaluation.breakEvenPassengers === null
               ? 'Inviável'
               : `${evaluation.breakEvenPassengers} pag.`}
-          </p>
-          <p className="mt-1 text-[11px] text-slate-500 tabular-nums">
+          </div>
+          <div className="metric-caption tabular-nums">
             Meta mín.: {evaluation.minTargetPassengers} · Cap. oper.:{' '}
             {evaluation.operationalCapacity}
-          </p>
+          </div>
         </div>
       </section>
 
       {evaluation.suggestedPriceWarning && (
-        <div className="p-3.5 bg-amber-50 border border-amber-200 rounded-lg flex items-start gap-2.5 text-xs text-amber-800">
-          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+        <div className="p-3.5 bg-amber-500/15 border border-amber-400/30 rounded-xl flex items-start gap-2.5 text-xs text-amber-200">
+          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-300" />
           <span>{evaluation.suggestedPriceWarning}</span>
         </div>
       )}
 
       {/* Parametros de Precificacao e Base de Passageiros */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <section className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+        <section className="content-band space-y-4">
           <div className="flex items-center justify-between">
-            <h3 className="font-display text-sm font-semibold text-slate-900">
+            <h3 className="font-display text-sm font-semibold text-white">
               Parâmetros de precificação e encargos
             </h3>
             {savingConfig && (
-              <span className="text-[11px] text-slate-500">Salvando...</span>
+              <span className="text-[11px] text-sky-300">Salvando...</span>
             )}
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
             <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">
+              <label className="block text-xs font-medium text-slate-300 mb-1.5">
                 Preço de venda atual (Adulto)
               </label>
               <MoneyInput
@@ -493,7 +518,7 @@ export const ExcursionCalculatorPanel: React.FC<ExcursionCalculatorPanelProps> =
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">
+              <label className="block text-xs font-medium text-slate-300 mb-1.5">
                 Tarifa criança (opcional)
               </label>
               <MoneyInput
@@ -506,7 +531,7 @@ export const ExcursionCalculatorPanel: React.FC<ExcursionCalculatorPanelProps> =
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">
+              <label className="block text-xs font-medium text-slate-300 mb-1.5">
                 Meta mínima de pagantes
               </label>
               <input
@@ -519,12 +544,12 @@ export const ExcursionCalculatorPanel: React.FC<ExcursionCalculatorPanelProps> =
                     minTargetPassengers: Math.max(1, Number(e.target.value) || 1),
                   })
                 }
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono tabular-nums"
+                className="odyssey-input font-mono tabular-nums"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">
+              <label className="block text-xs font-medium text-slate-300 mb-1.5">
                 Objetivo do preço sugerido
               </label>
               <div className="flex gap-2">
@@ -536,7 +561,7 @@ export const ExcursionCalculatorPanel: React.FC<ExcursionCalculatorPanelProps> =
                       pricingGoalMode: e.target.value as 'margin' | 'profit',
                     })
                   }
-                  className="rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs"
+                  className="odyssey-select w-auto! px-2.5! text-xs!"
                 >
                   <option value="margin">Margem (%)</option>
                   <option value="profit">Lucro (R$)</option>
@@ -554,7 +579,7 @@ export const ExcursionCalculatorPanel: React.FC<ExcursionCalculatorPanelProps> =
                         desiredMarginPercent: Math.max(0, Number(e.target.value) || 0),
                       })
                     }
-                    className="flex-1 min-w-0 rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono tabular-nums"
+                    className="odyssey-input flex-1 min-w-0 font-mono tabular-nums"
                   />
                 ) : (
                   <MoneyInput
@@ -569,7 +594,7 @@ export const ExcursionCalculatorPanel: React.FC<ExcursionCalculatorPanelProps> =
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">
+              <label className="block text-xs font-medium text-slate-300 mb-1.5">
                 Impostos sobre venda (%)
               </label>
               <input
@@ -584,12 +609,12 @@ export const ExcursionCalculatorPanel: React.FC<ExcursionCalculatorPanelProps> =
                     salesTaxPercent: Math.max(0, Number(e.target.value) || 0),
                   })
                 }
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono tabular-nums"
+                className="odyssey-input font-mono tabular-nums"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">
+              <label className="block text-xs font-medium text-slate-300 mb-1.5">
                 Taxas de cartão (%)
               </label>
               <input
@@ -604,12 +629,12 @@ export const ExcursionCalculatorPanel: React.FC<ExcursionCalculatorPanelProps> =
                     cardFeePercent: Math.max(0, Number(e.target.value) || 0),
                   })
                 }
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono tabular-nums"
+                className="odyssey-input font-mono tabular-nums"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">
+              <label className="block text-xs font-medium text-slate-300 mb-1.5">
                 Comissões sobre venda (%)
               </label>
               <input
@@ -624,12 +649,12 @@ export const ExcursionCalculatorPanel: React.FC<ExcursionCalculatorPanelProps> =
                     commissionPercent: Math.max(0, Number(e.target.value) || 0),
                   })
                 }
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono tabular-nums"
+                className="odyssey-input font-mono tabular-nums"
               />
             </div>
 
-            <div className="flex items-end pb-1">
-              <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer">
+            <div className="flex items-end pb-1.5">
+              <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-200 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={config.fuelIncludedInCharter}
@@ -639,7 +664,7 @@ export const ExcursionCalculatorPanel: React.FC<ExcursionCalculatorPanelProps> =
                       fuelIncludedInCharter: e.target.checked,
                     })
                   }
-                  className="rounded border-slate-300 text-[#0B3B60] focus:ring-[#0B3B60]"
+                  className="rounded border-white/25 bg-black/30 text-sky-500 focus:ring-sky-400"
                 />
                 Combustível incluso no fretamento
               </label>
@@ -648,67 +673,60 @@ export const ExcursionCalculatorPanel: React.FC<ExcursionCalculatorPanelProps> =
         </section>
 
         {/* Base de Passageiros & Categorias (10.6) */}
-        <section className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+        <section className="content-band space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h3 className="font-display text-sm font-semibold text-slate-900">
+              <h3 className="font-display text-sm font-semibold text-white">
                 Base de passageiros e cortesias
               </h3>
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-slate-400 mt-0.5">
                 Gratuitos e cortesias consomem assento e custos aplicáveis, sem gerar receita.
               </p>
             </div>
-            <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg text-xs">
+            <div className="view-tabs" role="group" aria-label="Origem da base">
               <button
                 type="button"
+                aria-pressed={!useSimulatedMix}
                 onClick={() => {
                   setUseSimulatedMix(false);
                   handlePersistConfig(config, false, simMix);
                 }}
-                className={`px-2.5 py-1 rounded-md font-medium transition-colors ${
-                  !useSimulatedMix
-                    ? 'bg-white text-slate-900 shadow-sm'
-                    : 'text-slate-600'
-                }`}
               >
                 Reservas reais
               </button>
               <button
                 type="button"
+                aria-pressed={useSimulatedMix}
                 onClick={() => {
                   setUseSimulatedMix(true);
                   handlePersistConfig(config, true, simMix);
                 }}
-                className={`px-2.5 py-1 rounded-md font-medium transition-colors ${
-                  useSimulatedMix
-                    ? 'bg-white text-slate-900 shadow-sm'
-                    : 'text-slate-600'
-                }`}
               >
                 Simular mix
               </button>
             </div>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
             {(
               [
                 ['payingAdults', 'Adultos pag.'],
                 ['payingChildren', 'Crianças pag.'],
-                ['babies', 'Bebês'],
+                ['babies', 'Bebês (colo)'],
+                ['babiesWithSeat', 'Bebês c/ assento'],
                 ['freePassengers', 'Gratuitos'],
                 ['complimentary', 'Cortesias'],
               ] as const
             ).map(([field, label]) => (
               <div key={field}>
-                <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                <label className="block text-[11px] font-medium text-slate-300 mb-1">
                   {label}
                 </label>
                 <input
                   type="number"
                   min={0}
                   disabled={!useSimulatedMix}
-                  value={activeMix[field]}
+                  value={activeMix[field] ?? 0}
                   onChange={(e) => {
                     const nextMix = {
                       ...simMix,
@@ -717,69 +735,69 @@ export const ExcursionCalculatorPanel: React.FC<ExcursionCalculatorPanelProps> =
                     setSimMix(nextMix);
                     handlePersistConfig(config, true, nextMix);
                   }}
-                  className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm font-mono tabular-nums disabled:bg-slate-50 disabled:text-slate-600"
+                  className="odyssey-input px-2.5! py-1.5! font-mono tabular-nums"
                 />
               </div>
             ))}
           </div>
 
           {/* Consolidado por categoria e situacao */}
-          <div className="pt-2 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+          <div className="pt-3 border-t border-white/10 grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
             <div className="space-y-1.5">
-              <p className="font-semibold text-slate-700">Totais por categoria</p>
-              <div className="flex justify-between text-slate-600">
+              <p className="font-semibold text-white">Totais por categoria</p>
+              <div className="flex justify-between text-slate-300">
                 <span>Transporte</span>
-                <span className="font-mono tabular-nums">
+                <span className="font-mono tabular-nums text-white">
                   {formatBRL(evaluation.byCategory.transporte)}
                 </span>
               </div>
-              <div className="flex justify-between text-slate-600">
+              <div className="flex justify-between text-slate-300">
                 <span>Motoristas + Equipe</span>
-                <span className="font-mono tabular-nums">
+                <span className="font-mono tabular-nums text-white">
                   {formatBRL(evaluation.teamTotalCostsCents)}
                 </span>
               </div>
-              <div className="flex justify-between text-slate-600">
+              <div className="flex justify-between text-slate-300">
                 <span>Hospedagem / Alim.</span>
-                <span className="font-mono tabular-nums">
+                <span className="font-mono tabular-nums text-white">
                   {formatBRL(evaluation.byCategory.hospedagem_alimentacao)}
                 </span>
               </div>
-              <div className="flex justify-between text-slate-600">
+              <div className="flex justify-between text-slate-300">
                 <span>Ingressos / Passeios</span>
-                <span className="font-mono tabular-nums">
+                <span className="font-mono tabular-nums text-white">
                   {formatBRL(evaluation.byCategory.ingressos_passeios)}
                 </span>
               </div>
-              <div className="flex justify-between text-slate-600">
+              <div className="flex justify-between text-slate-300">
                 <span>Adm. / Taxas / Comissões</span>
-                <span className="font-mono tabular-nums">
+                <span className="font-mono tabular-nums text-white">
                   {formatBRL(evaluation.byCategory.administrativo_comercial)}
                 </span>
               </div>
             </div>
 
             <div className="space-y-1.5">
-              <p className="font-semibold text-slate-700">Situação dos custos</p>
-              <div className="flex justify-between text-slate-600">
+              <p className="font-semibold text-white">Situação dos custos</p>
+              <div className="flex justify-between text-slate-300">
                 <span>Previsto</span>
-                <span className="font-mono tabular-nums">
+                <span className="font-mono tabular-nums text-white">
                   {formatBRL(evaluation.byStatus.previsto)}
                 </span>
               </div>
-              <div className="flex justify-between text-slate-600">
+              <div className="flex justify-between text-slate-300">
                 <span>Contratado</span>
-                <span className="font-mono tabular-nums">
+                <span className="font-mono tabular-nums text-white">
                   {formatBRL(evaluation.byStatus.contratado)}
                 </span>
               </div>
-              <div className="flex justify-between text-amber-700">
+              <div className="flex justify-between text-amber-300">
                 <span>Incorrido (não pago)</span>
                 <span className="font-mono tabular-nums">
                   {formatBRL(evaluation.byStatus.incorrido)}
                 </span>
               </div>
-              <div className="flex justify-between text-emerald-700 font-medium">
+              <div className="flex justify-between text-emerald-400 font-medium">
                 <span>Efetivamente pago</span>
                 <span className="font-mono tabular-nums">
                   {formatBRL(evaluation.byStatus.pago)}
@@ -791,13 +809,11 @@ export const ExcursionCalculatorPanel: React.FC<ExcursionCalculatorPanelProps> =
       </div>
 
       {/* Lancamento e Lista de Custos */}
-      <section className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-        <div className="px-5 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+      <section className="content-band space-y-5">
+        <div className="section-heading flex-wrap">
           <div>
-            <h3 className="font-display text-base font-semibold text-slate-900">
-              Estrutura de custos da excursão
-            </h3>
-            <p className="text-xs text-slate-500">
+            <h2>Estrutura de custos da excursão</h2>
+            <p>
               Todos os lançamentos alimentam automaticamente o motor de precificação
             </p>
           </div>
@@ -807,7 +823,7 @@ export const ExcursionCalculatorPanel: React.FC<ExcursionCalculatorPanelProps> =
               resetCostForm('transporte');
               setCostFormOpen(true);
             }}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#0B3B60] hover:bg-[#082F4F] text-white text-xs font-medium rounded-lg transition-colors"
+            className="odyssey-btn-primary px-3.5 py-2 text-xs"
           >
             <Plus className="w-4 h-4" />
             Adicionar custo
@@ -817,16 +833,16 @@ export const ExcursionCalculatorPanel: React.FC<ExcursionCalculatorPanelProps> =
         {costFormOpen && (
           <form
             onSubmit={handleSaveCost}
-            className="p-5 bg-slate-50 border-b border-slate-200 space-y-4"
+            className="p-5 bg-white/[0.03] border border-white/10 rounded-xl space-y-4"
           >
-            <div className="flex items-center justify-between">
-              <h4 className="text-sm font-semibold text-slate-900">
+            <div className="flex items-center justify-between border-b border-white/10 pb-3">
+              <h4 className="text-sm font-semibold text-white">
                 {editingCostId ? 'Editar lançamento de custo' : 'Novo lançamento de custo'}
               </h4>
               <button
                 type="button"
                 onClick={() => setCostFormOpen(false)}
-                className="text-xs text-slate-500 hover:text-slate-800"
+                className="text-xs text-slate-400 hover:text-white transition-colors"
               >
                 Fechar
               </button>
@@ -834,7 +850,7 @@ export const ExcursionCalculatorPanel: React.FC<ExcursionCalculatorPanelProps> =
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">
+                <label className="block text-xs font-medium text-slate-300 mb-1.5">
                   Categoria
                 </label>
                 <select
@@ -849,7 +865,7 @@ export const ExcursionCalculatorPanel: React.FC<ExcursionCalculatorPanelProps> =
                       setUnitType('variavel_passageiro');
                     else setUnitType('fixo');
                   }}
-                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                  className="odyssey-select"
                 >
                   {(Object.keys(CATEGORY_LABELS) as CostCategory[]).map((cat) => (
                     <option key={cat} value={cat}>
@@ -860,13 +876,13 @@ export const ExcursionCalculatorPanel: React.FC<ExcursionCalculatorPanelProps> =
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">
+                <label className="block text-xs font-medium text-slate-300 mb-1.5">
                   Item / Subcategoria
                 </label>
                 <select
                   value={subcategory}
                   onChange={(e) => setSubcategory(e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                  className="odyssey-select"
                 >
                   {SUBCATEGORY_SUGGESTIONS[category].map((sub) => (
                     <option key={sub} value={sub}>
@@ -877,7 +893,7 @@ export const ExcursionCalculatorPanel: React.FC<ExcursionCalculatorPanelProps> =
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">
+                <label className="block text-xs font-medium text-slate-300 mb-1.5">
                   Descrição
                 </label>
                 <input
@@ -885,18 +901,18 @@ export const ExcursionCalculatorPanel: React.FC<ExcursionCalculatorPanelProps> =
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
                   placeholder={`Ex: ${subcategory}`}
-                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                  className="odyssey-input"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">
+                <label className="block text-xs font-medium text-slate-300 mb-1.5">
                   Situação do custo
                 </label>
                 <select
                   value={costStatus}
                   onChange={(e) => setCostStatus(e.target.value as CostStatus)}
-                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                  className="odyssey-select"
                 >
                   {(Object.keys(COST_STATUS_LABELS) as CostStatus[]).map((st) => (
                     <option key={st} value={st}>
@@ -909,13 +925,13 @@ export const ExcursionCalculatorPanel: React.FC<ExcursionCalculatorPanelProps> =
 
             {/* Formulario dedicado para Motoristas */}
             {category === 'motoristas' ? (
-              <div className="p-4 bg-white border border-slate-200 rounded-lg space-y-3">
-                <p className="text-xs font-semibold text-[#0B3B60]">
+              <div className="p-4 bg-white/[0.03] border border-white/10 rounded-xl space-y-3">
+                <p className="text-xs font-semibold text-sky-300">
                   Detalhamento do motorista (cálculo automático)
                 </p>
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
                   <div className="sm:col-span-2">
-                    <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                    <label className="block text-[11px] font-medium text-slate-300 mb-1">
                       Nome / Identificação
                     </label>
                     <input
@@ -923,11 +939,11 @@ export const ExcursionCalculatorPanel: React.FC<ExcursionCalculatorPanelProps> =
                       value={driverName}
                       onChange={(e) => setDriverName(e.target.value)}
                       placeholder="Nome do motorista"
-                      className="w-full rounded-md border border-slate-300 px-2.5 py-1.5 text-sm"
+                      className="odyssey-input"
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                    <label className="block text-[11px] font-medium text-slate-300 mb-1">
                       Qtd. motoristas
                     </label>
                     <input
@@ -935,11 +951,11 @@ export const ExcursionCalculatorPanel: React.FC<ExcursionCalculatorPanelProps> =
                       min={1}
                       value={driverCount}
                       onChange={(e) => setDriverCount(Math.max(1, Number(e.target.value) || 1))}
-                      className="w-full rounded-md border border-slate-300 px-2.5 py-1.5 text-sm font-mono"
+                      className="odyssey-input font-mono"
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                    <label className="block text-[11px] font-medium text-slate-300 mb-1">
                       Valor da diária
                     </label>
                     <MoneyInput
@@ -948,7 +964,7 @@ export const ExcursionCalculatorPanel: React.FC<ExcursionCalculatorPanelProps> =
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                    <label className="block text-[11px] font-medium text-slate-300 mb-1">
                       Qtd. de dias
                     </label>
                     <input
@@ -956,11 +972,11 @@ export const ExcursionCalculatorPanel: React.FC<ExcursionCalculatorPanelProps> =
                       min={1}
                       value={driverDays}
                       onChange={(e) => setDriverDays(Math.max(1, Number(e.target.value) || 1))}
-                      className="w-full rounded-md border border-slate-300 px-2.5 py-1.5 text-sm font-mono"
+                      className="odyssey-input font-mono"
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                    <label className="block text-[11px] font-medium text-slate-300 mb-1">
                       Horas extras
                     </label>
                     <MoneyInput
@@ -969,7 +985,7 @@ export const ExcursionCalculatorPanel: React.FC<ExcursionCalculatorPanelProps> =
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                    <label className="block text-[11px] font-medium text-slate-300 mb-1">
                       Alimentação
                     </label>
                     <MoneyInput
@@ -978,7 +994,7 @@ export const ExcursionCalculatorPanel: React.FC<ExcursionCalculatorPanelProps> =
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                    <label className="block text-[11px] font-medium text-slate-300 mb-1">
                       Hospedagem
                     </label>
                     <MoneyInput
@@ -987,7 +1003,7 @@ export const ExcursionCalculatorPanel: React.FC<ExcursionCalculatorPanelProps> =
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                    <label className="block text-[11px] font-medium text-slate-300 mb-1">
                       Deslocamentos
                     </label>
                     <MoneyInput
@@ -996,7 +1012,7 @@ export const ExcursionCalculatorPanel: React.FC<ExcursionCalculatorPanelProps> =
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                    <label className="block text-[11px] font-medium text-slate-300 mb-1">
                       Outros adicionais
                     </label>
                     <MoneyInput
@@ -1005,9 +1021,9 @@ export const ExcursionCalculatorPanel: React.FC<ExcursionCalculatorPanelProps> =
                     />
                   </div>
                 </div>
-                <p className="text-xs text-slate-700 font-mono tabular-nums">
+                <p className="text-xs text-slate-300 font-mono tabular-nums">
                   Total calculado:{' '}
-                  <strong>
+                  <strong className="text-white">
                     {formatBRL(
                       driverCount * driverDailyRateCents * driverDays +
                         driverOvertimeCents +
@@ -1020,13 +1036,13 @@ export const ExcursionCalculatorPanel: React.FC<ExcursionCalculatorPanelProps> =
                 </p>
               </div>
             ) : category === 'equipe' ? (
-              <div className="p-4 bg-white border border-slate-200 rounded-lg space-y-3">
-                <p className="text-xs font-semibold text-[#0B3B60]">
+              <div className="p-4 bg-white/[0.03] border border-white/10 rounded-xl space-y-3">
+                <p className="text-xs font-semibold text-sky-300">
                   Detalhamento de equipe / funcionário (cálculo automático)
                 </p>
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
                   <div>
-                    <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                    <label className="block text-[11px] font-medium text-slate-300 mb-1">
                       Identificação / Nome
                     </label>
                     <input
@@ -1034,17 +1050,17 @@ export const ExcursionCalculatorPanel: React.FC<ExcursionCalculatorPanelProps> =
                       value={staffName}
                       onChange={(e) => setStaffName(e.target.value)}
                       placeholder="Nome do profissional"
-                      className="w-full rounded-md border border-slate-300 px-2.5 py-1.5 text-sm"
+                      className="odyssey-input"
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                    <label className="block text-[11px] font-medium text-slate-300 mb-1">
                       Função
                     </label>
                     <select
                       value={staffRole}
                       onChange={(e) => setStaffRole(e.target.value as StaffRole)}
-                      className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-sm"
+                      className="odyssey-select"
                     >
                       <option value="guia">Guia</option>
                       <option value="coordenador">Coordenador</option>
@@ -1054,7 +1070,7 @@ export const ExcursionCalculatorPanel: React.FC<ExcursionCalculatorPanelProps> =
                     </select>
                   </div>
                   <div>
-                    <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                    <label className="block text-[11px] font-medium text-slate-300 mb-1">
                       Quantidade
                     </label>
                     <input
@@ -1062,11 +1078,11 @@ export const ExcursionCalculatorPanel: React.FC<ExcursionCalculatorPanelProps> =
                       min={1}
                       value={staffCount}
                       onChange={(e) => setStaffCount(Math.max(1, Number(e.target.value) || 1))}
-                      className="w-full rounded-md border border-slate-300 px-2.5 py-1.5 text-sm font-mono"
+                      className="odyssey-input font-mono"
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                    <label className="block text-[11px] font-medium text-slate-300 mb-1">
                       Valor da diária
                     </label>
                     <MoneyInput
@@ -1075,7 +1091,7 @@ export const ExcursionCalculatorPanel: React.FC<ExcursionCalculatorPanelProps> =
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                    <label className="block text-[11px] font-medium text-slate-300 mb-1">
                       Dias
                     </label>
                     <input
@@ -1083,11 +1099,11 @@ export const ExcursionCalculatorPanel: React.FC<ExcursionCalculatorPanelProps> =
                       min={1}
                       value={staffDays}
                       onChange={(e) => setStaffDays(Math.max(1, Number(e.target.value) || 1))}
-                      className="w-full rounded-md border border-slate-300 px-2.5 py-1.5 text-sm font-mono"
+                      className="odyssey-input font-mono"
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                    <label className="block text-[11px] font-medium text-slate-300 mb-1">
                       Alimentação
                     </label>
                     <MoneyInput
@@ -1096,7 +1112,7 @@ export const ExcursionCalculatorPanel: React.FC<ExcursionCalculatorPanelProps> =
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                    <label className="block text-[11px] font-medium text-slate-300 mb-1">
                       Hospedagem
                     </label>
                     <MoneyInput
@@ -1105,7 +1121,7 @@ export const ExcursionCalculatorPanel: React.FC<ExcursionCalculatorPanelProps> =
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                    <label className="block text-[11px] font-medium text-slate-300 mb-1">
                       Transporte
                     </label>
                     <MoneyInput
@@ -1114,7 +1130,7 @@ export const ExcursionCalculatorPanel: React.FC<ExcursionCalculatorPanelProps> =
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                    <label className="block text-[11px] font-medium text-slate-300 mb-1">
                       Extras
                     </label>
                     <MoneyInput
@@ -1123,9 +1139,9 @@ export const ExcursionCalculatorPanel: React.FC<ExcursionCalculatorPanelProps> =
                     />
                   </div>
                 </div>
-                <p className="text-xs text-slate-700 font-mono tabular-nums">
+                <p className="text-xs text-slate-300 font-mono tabular-nums">
                   Total calculado:{' '}
-                  <strong>
+                  <strong className="text-white">
                     {formatBRL(
                       staffCount * staffDailyRateCents * staffDays +
                         staffMealsCents +
@@ -1139,13 +1155,13 @@ export const ExcursionCalculatorPanel: React.FC<ExcursionCalculatorPanelProps> =
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 items-end">
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                  <label className="block text-xs font-medium text-slate-300 mb-1.5">
                     Tipo de custo
                   </label>
                   <select
                     value={unitType}
                     onChange={(e) => setUnitType(e.target.value as CostUnitType)}
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                    className="odyssey-select"
                   >
                     {(Object.keys(UNIT_TYPE_LABELS) as CostUnitType[]).map((ut) => (
                       <option key={ut} value={ut}>
@@ -1157,7 +1173,7 @@ export const ExcursionCalculatorPanel: React.FC<ExcursionCalculatorPanelProps> =
 
                 {unitType === 'percentual_venda' ? (
                   <div>
-                    <label className="block text-xs font-medium text-slate-700 mb-1">
+                    <label className="block text-xs font-medium text-slate-300 mb-1.5">
                       Percentual sobre venda (%)
                     </label>
                     <input
@@ -1169,13 +1185,13 @@ export const ExcursionCalculatorPanel: React.FC<ExcursionCalculatorPanelProps> =
                       onChange={(e) =>
                         setPercentageRate(Math.max(0, Number(e.target.value) || 0))
                       }
-                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-mono"
+                      className="odyssey-input font-mono"
                     />
                   </div>
                 ) : (
                   <>
                     <div>
-                      <label className="block text-xs font-medium text-slate-700 mb-1">
+                      <label className="block text-xs font-medium text-slate-300 mb-1.5">
                         Quantidade
                       </label>
                       <input
@@ -1186,11 +1202,11 @@ export const ExcursionCalculatorPanel: React.FC<ExcursionCalculatorPanelProps> =
                         onChange={(e) =>
                           setQuantity(Math.max(0.01, Number(e.target.value) || 1))
                         }
-                        className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-mono"
+                        className="odyssey-input font-mono"
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-medium text-slate-700 mb-1">
+                      <label className="block text-xs font-medium text-slate-300 mb-1.5">
                         Valor unitário
                       </label>
                       <MoneyInput
@@ -1203,7 +1219,7 @@ export const ExcursionCalculatorPanel: React.FC<ExcursionCalculatorPanelProps> =
 
                 {category === 'ingressos_passeios' && (
                   <div>
-                    <label className="block text-xs font-medium text-slate-700 mb-1">
+                    <label className="block text-xs font-medium text-slate-300 mb-1.5">
                       Categoria de passageiro
                     </label>
                     <select
@@ -1213,7 +1229,7 @@ export const ExcursionCalculatorPanel: React.FC<ExcursionCalculatorPanelProps> =
                           e.target.value as 'adulto' | 'crianca' | 'cortesia' | 'todos'
                         )
                       }
-                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                      className="odyssey-select"
                     >
                       <option value="todos">Todos os passageiros</option>
                       <option value="adulto">Somente adultos</option>
@@ -1224,22 +1240,24 @@ export const ExcursionCalculatorPanel: React.FC<ExcursionCalculatorPanelProps> =
                 )}
 
                 {category === 'transporte' && (
-                  <label className="inline-flex items-center gap-2 text-xs text-slate-700 pb-2">
+                  <label className="inline-flex items-center gap-2 text-xs text-slate-200 pb-2 cursor-pointer">
                     <input
                       type="checkbox"
                       checked={isFuelCost || subcategory.toLowerCase().includes('combust')}
                       onChange={(e) => setIsFuelCost(e.target.checked)}
+                      className="rounded border-white/25 bg-black/30 text-sky-500"
                     />
                     Item de combustível
                   </label>
                 )}
 
                 {unitType === 'variavel_passageiro' && (
-                  <label className="inline-flex items-center gap-2 text-xs text-slate-700 pb-2">
+                  <label className="inline-flex items-center gap-2 text-xs text-slate-200 pb-2 cursor-pointer">
                     <input
                       type="checkbox"
                       checked={appliesToComplimentary}
                       onChange={(e) => setAppliesToComplimentary(e.target.checked)}
+                      className="rounded border-white/25 bg-black/30 text-sky-500"
                     />
                     Incidir em cortesias/gratuitos
                   </label>
@@ -1247,17 +1265,17 @@ export const ExcursionCalculatorPanel: React.FC<ExcursionCalculatorPanelProps> =
               </div>
             )}
 
-            <div className="flex justify-end gap-2">
+            <div className="flex justify-end gap-2 pt-1">
               <button
                 type="button"
                 onClick={() => setCostFormOpen(false)}
-                className="px-4 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50"
+                className="odyssey-btn-outline px-4 py-2 text-xs"
               >
                 Cancelar
               </button>
               <button
                 type="submit"
-                className="px-4 py-2 text-xs font-medium text-white bg-[#0B3B60] hover:bg-[#082F4F] rounded-lg"
+                className="odyssey-btn-primary px-4 py-2 text-xs"
               >
                 {editingCostId ? 'Salvar alterações' : 'Incluir custo'}
               </button>
@@ -1266,63 +1284,59 @@ export const ExcursionCalculatorPanel: React.FC<ExcursionCalculatorPanelProps> =
         )}
 
         {evaluation.evaluatedItems.length === 0 ? (
-          <div className="p-8 text-center">
-            <Calculator className="w-7 h-7 text-slate-300 mx-auto" />
-            <p className="mt-2 text-sm font-medium text-slate-800">
-              Nenhum custo cadastrado nesta excursão
-            </p>
-            <p className="mt-1 text-xs text-slate-500">
+          <div className="empty-state">
+            <Calculator className="w-7 h-7" />
+            <h3>Nenhum custo cadastrado nesta excursão</h3>
+            <p>
               Adicione fretamento, motoristas, equipe, hospedagem, ingressos e despesas comerciais para calcular a precificação.
             </p>
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
+            <table className="occupancy-table">
               <thead>
-                <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-medium text-slate-500">
-                  <th className="py-2.5 px-4">Categoria / Descrição</th>
-                  <th className="py-2.5 px-4">Tipo</th>
-                  <th className="py-2.5 px-4 text-right">Qtd × Unitário</th>
-                  <th className="py-2.5 px-4">Situação</th>
-                  <th className="py-2.5 px-4 text-right">Total calculado</th>
-                  <th className="py-2.5 px-4 text-right">Ações</th>
+                <tr>
+                  <th>Categoria / Descrição</th>
+                  <th>Tipo</th>
+                  <th className="text-right!">Qtd × Unitário</th>
+                  <th className="pl-4!">Situação</th>
+                  <th className="text-right!">Total calculado</th>
+                  <th className="text-right! pr-0!">Ações</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 text-sm">
+              <tbody>
                 {evaluation.evaluatedItems.map((line) => (
                   <tr
                     key={line.item.id}
-                    className={`hover:bg-slate-50/70 ${
-                      line.ignoredDueToFuelInclusion ? 'opacity-55' : ''
-                    }`}
+                    className={line.ignoredDueToFuelInclusion ? 'opacity-55' : ''}
                   >
-                    <td className="py-2.5 px-4">
-                      <p className="font-medium text-slate-900">{line.item.description}</p>
-                      <p className="text-xs text-slate-500">
+                    <td>
+                      <p className="font-medium text-white">{line.item.description}</p>
+                      <small>
                         {CATEGORY_LABELS[line.item.category]} · {line.item.subcategory}
                         {line.ignoredDueToFuelInclusion &&
                           ' · Desconsiderado (combustível incluso no fretamento)'}
-                      </p>
+                      </small>
                     </td>
-                    <td className="py-2.5 px-4 text-xs text-slate-600">
+                    <td className="text-xs text-slate-300">
                       {UNIT_TYPE_LABELS[line.item.unitType]}
                     </td>
-                    <td className="py-2.5 px-4 text-right font-mono text-xs tabular-nums text-slate-600">
+                    <td className="text-right font-mono text-xs tabular-nums text-slate-300">
                       {line.item.unitType === 'percentual_venda'
                         ? `${line.item.percentageRate ?? 0}%`
                         : `${line.item.quantity} × ${formatBRL(line.item.unitValueCents)}`}
                     </td>
-                    <td className="py-2.5 px-4 text-xs font-medium text-slate-700">
+                    <td className="pl-4! text-xs font-medium text-slate-200">
                       {COST_STATUS_LABELS[line.item.status]}
                     </td>
-                    <td className="py-2.5 px-4 text-right font-mono font-semibold tabular-nums text-slate-900">
+                    <td className="text-right font-mono font-semibold tabular-nums text-white">
                       {formatBRL(line.computedTotalCents)}
                     </td>
-                    <td className="py-2.5 px-4 text-right whitespace-nowrap">
+                    <td className="text-right whitespace-nowrap pr-0!">
                       <button
                         type="button"
                         onClick={() => openEditCost(line.item)}
-                        className="p-1.5 text-slate-500 hover:text-[#0B3B60] rounded"
+                        className="p-1.5 text-slate-400 hover:text-sky-300 rounded transition-colors"
                         title="Editar custo"
                       >
                         <Edit2 className="w-3.5 h-3.5" />
@@ -1330,7 +1344,7 @@ export const ExcursionCalculatorPanel: React.FC<ExcursionCalculatorPanelProps> =
                       <button
                         type="button"
                         onClick={() => setCostToDelete(line.item)}
-                        className="p-1.5 text-slate-400 hover:text-red-600 rounded"
+                        className="p-1.5 text-slate-400 hover:text-red-400 rounded transition-colors"
                         title="Excluir custo"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
@@ -1345,18 +1359,16 @@ export const ExcursionCalculatorPanel: React.FC<ExcursionCalculatorPanelProps> =
       </section>
 
       {/* 10.5 Simulacao de Ocupacao */}
-      <section className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-        <div className="px-5 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+      <section className="content-band space-y-4">
+        <div className="section-heading flex-wrap">
           <div>
-            <h3 className="font-display text-base font-semibold text-slate-900">
-              Simulação de ocupação e viabilidade
-            </h3>
-            <p className="text-xs text-slate-500">
+            <h2>Simulação de ocupação e viabilidade</h2>
+            <p>
               Considera custos fixos, variáveis por passageiro, taxas de venda e capacidade real ({evaluation.operationalCapacity} assentos)
             </p>
           </div>
           <div className="flex items-center gap-2 text-xs">
-            <label className="text-slate-600 font-medium">
+            <label className="text-slate-300 font-medium whitespace-nowrap">
               Simulação personalizada (pagantes):
             </label>
             <input
@@ -1365,59 +1377,62 @@ export const ExcursionCalculatorPanel: React.FC<ExcursionCalculatorPanelProps> =
               max={200}
               value={customOccupancy}
               onChange={(e) => setCustomOccupancy(Math.max(0, Number(e.target.value) || 0))}
-              className="w-20 rounded-md border border-slate-300 px-2.5 py-1 text-xs font-mono tabular-nums"
+              className="odyssey-input w-20! min-h-8! py-1! px-2.5! font-mono tabular-nums"
             />
           </div>
         </div>
 
         <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse">
+          <table className="occupancy-table">
             <thead>
-              <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-medium text-slate-500">
-                <th className="py-2.5 px-4">Cenário</th>
-                <th className="py-2.5 px-4 text-right">Pagantes</th>
-                <th className="py-2.5 px-4 text-right">Ocupação</th>
-                <th className="py-2.5 px-4 text-right">Receita</th>
-                <th className="py-2.5 px-4 text-right">Custos totais</th>
-                <th className="py-2.5 px-4 text-right">Lucro / Prejuízo</th>
-                <th className="py-2.5 px-4 text-right">Margem</th>
-                <th className="py-2.5 px-4 text-right">Custo médio</th>
+              <tr>
+                <th>Cenário</th>
+                <th className="text-right!">Pagantes</th>
+                <th className="text-right!">Ocupação</th>
+                <th className="text-right!">Receita</th>
+                <th className="text-right!">Custos totais</th>
+                <th className="text-right!">Lucro / Prejuízo</th>
+                <th className="text-right!">Margem</th>
+                <th className="text-right! pr-0!">Custo médio</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100 text-sm">
+            <tbody>
               {evaluation.scenarios.map((sc) => (
-                <tr key={sc.id} className="hover:bg-slate-50/70">
-                  <td className="py-2.5 px-4 font-medium text-slate-900">
-                    {sc.label}
+                <tr key={sc.id}>
+                  <td>
+                    <span>{sc.label}</span>
                     {sc.exceedsCapacity && (
-                      <span className="ml-2 text-[11px] text-red-600 font-normal">
-                        (Acima da capacidade)
-                      </span>
+                      <small className="text-red-400!">
+                        {sc.capacityWarning || 'Acima da capacidade operacional'}
+                      </small>
                     )}
                   </td>
-                  <td className="py-2.5 px-4 text-right font-mono tabular-nums">
+                  <td className="text-right font-mono tabular-nums text-white">
                     {sc.payingPassengers}
+                    <span className="block text-[10px] text-slate-400">
+                      {sc.seatedPassengers} assentos
+                    </span>
                   </td>
-                  <td className="py-2.5 px-4 text-right font-mono tabular-nums text-slate-600">
+                  <td className="text-right font-mono tabular-nums text-slate-300">
                     {sc.occupancyPercent.toFixed(1)}%
                   </td>
-                  <td className="py-2.5 px-4 text-right font-mono tabular-nums">
+                  <td className="text-right font-mono tabular-nums text-white">
                     {formatBRL(sc.revenueCents)}
                   </td>
-                  <td className="py-2.5 px-4 text-right font-mono tabular-nums text-slate-700">
+                  <td className="text-right font-mono tabular-nums text-slate-300">
                     {formatBRL(sc.totalCostsCents)}
                   </td>
                   <td
-                    className={`py-2.5 px-4 text-right font-mono font-semibold tabular-nums ${
-                      sc.profitCents >= 0 ? 'text-emerald-700' : 'text-red-700'
+                    className={`text-right font-mono font-semibold tabular-nums ${
+                      sc.profitCents >= 0 ? 'text-emerald-400' : 'text-red-400'
                     }`}
                   >
                     {formatBRL(sc.profitCents)}
                   </td>
-                  <td className="py-2.5 px-4 text-right font-mono tabular-nums">
+                  <td className="text-right font-mono tabular-nums text-slate-200">
                     {sc.marginPercent.toFixed(1)}%
                   </td>
-                  <td className="py-2.5 px-4 text-right font-mono tabular-nums text-slate-600">
+                  <td className="text-right font-mono tabular-nums text-slate-300 pr-0!">
                     {formatBRL(sc.avgCostPerPassengerCents)}
                   </td>
                 </tr>
@@ -1428,23 +1443,23 @@ export const ExcursionCalculatorPanel: React.FC<ExcursionCalculatorPanelProps> =
       </section>
 
       {/* Transparencia das formulas */}
-      <section className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+      <section className="content-band p-0! overflow-hidden">
         <button
           type="button"
           onClick={() => setShowFormulas((v) => !v)}
-          className="w-full px-5 py-3.5 flex items-center justify-between text-left hover:bg-slate-50 transition-colors"
+          className="w-full px-6 py-4 flex items-center justify-between text-left hover:bg-white/[0.03] transition-colors"
         >
-          <span className="text-xs font-semibold text-slate-700">
+          <span className="text-xs font-semibold text-slate-200">
             Fórmulas e memória de cálculo utilizadas pelo motor financeiro
           </span>
           {showFormulas ? (
-            <ChevronUp className="w-4 h-4 text-slate-500" />
+            <ChevronUp className="w-4 h-4 text-sky-300" />
           ) : (
-            <ChevronDown className="w-4 h-4 text-slate-500" />
+            <ChevronDown className="w-4 h-4 text-slate-400" />
           )}
         </button>
         {showFormulas && (
-          <div className="px-5 pb-4 pt-1 border-t border-slate-100 space-y-2 text-xs text-slate-600 font-mono">
+          <div className="px-6 pb-5 pt-3 border-t border-white/10 space-y-2 text-xs text-slate-300 font-mono">
             <p>{evaluation.formulas.suggestedPriceFormula}</p>
             <p>{evaluation.formulas.marginFormula}</p>
             <p>{evaluation.formulas.markupFormula}</p>

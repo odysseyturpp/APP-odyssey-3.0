@@ -7,19 +7,19 @@ import { formatDateBR } from '../domain/dates';
 import { useToast } from '../components/ui/Feedback';
 
 export const PackagesFuturePage: React.FC = () => (
-  <div className="bg-white border border-slate-200 rounded-xl p-8 max-w-2xl">
+  <div className="content-band max-w-2xl">
     <div className="flex items-start gap-4">
-      <div className="p-3 rounded-lg bg-[#E6F0F8] text-[#0B3B60] shrink-0">
+      <div className="p-3 rounded-xl bg-sky-500/15 border border-sky-400/25 text-sky-400 shrink-0">
         <Briefcase className="w-6 h-6" />
       </div>
       <div>
-        <h2 className="font-display text-lg font-semibold text-slate-900">
+        <h2 className="font-display text-lg font-semibold text-white">
           Módulo de Pacotes em desenvolvimento futuro
         </h2>
-        <p className="mt-2 text-sm text-slate-600 leading-relaxed">
+        <p className="mt-2 text-sm text-slate-300 leading-relaxed">
           Esta área será implementada nas próximas etapas da arquitetura Odyssey Tur para gerenciar pacotes rodoviários, aéreos e roteiros personalizados sem duplicar cadastros.
         </p>
-        <p className="mt-3 text-xs text-slate-500">
+        <p className="mt-3 text-xs text-slate-400">
           Nesta etapa, utilize o módulo de Excursões para operar todas as viagens em grupo.
         </p>
       </div>
@@ -30,22 +30,22 @@ export const PackagesFuturePage: React.FC = () => (
 export const FinanceFuturePage: React.FC<{ onGoToExcursions: () => void }> = ({
   onGoToExcursions,
 }) => (
-  <div className="bg-white border border-slate-200 rounded-xl p-8 max-w-2xl">
+  <div className="content-band max-w-2xl">
     <div className="flex items-start gap-4">
-      <div className="p-3 rounded-lg bg-[#E6F0F8] text-[#0B3B60] shrink-0">
+      <div className="p-3 rounded-xl bg-sky-500/15 border border-sky-400/25 text-sky-400 shrink-0">
         <Wallet className="w-6 h-6" />
       </div>
       <div>
-        <h2 className="font-display text-lg font-semibold text-slate-900">
+        <h2 className="font-display text-lg font-semibold text-white">
           Módulo Financeiro Geral em desenvolvimento futuro
         </h2>
-        <p className="mt-2 text-sm text-slate-600 leading-relaxed">
+        <p className="mt-2 text-sm text-slate-300 leading-relaxed">
           O financeiro consolidado da agência (contas a pagar, contas a receber gerais e fluxo de caixa) será construído posteriormente sobre a base unificada de custos e recebimentos já estruturada nas excursões.
         </p>
         <button
           type="button"
           onClick={onGoToExcursions}
-          className="mt-4 px-4 py-2 bg-[#0B3B60] hover:bg-[#082F4F] text-white text-xs font-medium rounded-lg transition-colors"
+          className="mt-4 odyssey-btn-primary h-9 px-4 text-xs"
         >
           Gerenciar pagamentos por excursão
         </button>
@@ -136,14 +136,14 @@ export const ClientsDirectoryPage: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      <div className="bg-white border border-slate-200 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="content-band flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-start gap-3">
-          <Users className="w-5 h-5 text-[#0B3B60] shrink-0 mt-0.5" />
+          <Users className="w-5 h-5 text-sky-400 shrink-0 mt-0.5" />
           <div>
-            <p className="text-sm font-medium text-slate-900">
+            <p className="text-sm font-medium text-white">
               Base mínima centralizada de clientes
             </p>
-            <p className="text-xs text-slate-500 mt-0.5">
+            <p className="text-xs text-slate-400 mt-0.5">
               Cadastros compartilhados com as reservas de excursões. O módulo completo de CRM e histórico será expandido futuramente.
             </p>
           </div>
@@ -151,7 +151,7 @@ export const ClientsDirectoryPage: React.FC = () => {
         <button
           type="button"
           onClick={openNew}
-          className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#0B3B60] hover:bg-[#082F4F] text-white text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0"
+          className="odyssey-btn-primary h-9 px-3.5 text-xs shrink-0"
         >
           <Plus className="w-4 h-4" />
           Novo cliente
@@ -159,99 +159,96 @@ export const ClientsDirectoryPage: React.FC = () => {
       </div>
 
       {formOpen && (
-        <form
-          onSubmit={handleSave}
-          className="bg-white border border-slate-200 rounded-xl p-5 space-y-4"
-        >
+        <form onSubmit={handleSave} className="content-band space-y-4">
           <div className="flex items-center justify-between">
-            <h3 className="font-display text-sm font-semibold text-slate-900">
+            <h3 className="font-display text-sm font-semibold text-white">
               {editing ? 'Editar cliente' : 'Cadastrar cliente'}
             </h3>
             <button
               type="button"
               onClick={() => setFormOpen(false)}
-              className="text-xs text-slate-500 hover:text-slate-800"
+              className="text-xs text-slate-400 hover:text-white"
             >
               Cancelar
             </button>
           </div>
 
           {formError && (
-            <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
+            <div className="p-3 rounded-lg bg-red-500/15 border border-red-400/30 text-xs text-red-300">
               {formError}
             </div>
           )}
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div className="md:col-span-2">
-              <label className="block text-xs font-medium text-slate-700 mb-1">
-                Nome completo <span className="text-red-600">*</span>
+              <label className="block text-xs font-medium text-slate-300 mb-1">
+                Nome completo <span className="text-red-400">*</span>
               </label>
               <input
                 type="text"
                 value={fullName}
                 onChange={(e) => setFullName(e.target.value)}
                 required
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                className="odyssey-input"
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">CPF</label>
+              <label className="block text-xs font-medium text-slate-300 mb-1">CPF</label>
               <input
                 type="text"
                 value={cpf}
                 onChange={(e) => setCpf(e.target.value)}
                 placeholder="000.000.000-00"
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono"
+                className="odyssey-input font-mono"
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">
+              <label className="block text-xs font-medium text-slate-300 mb-1">
                 Data de nascimento
               </label>
               <input
                 type="date"
                 value={birthDate}
                 onChange={(e) => setBirthDate(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                className="odyssey-input"
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">Telefone</label>
+              <label className="block text-xs font-medium text-slate-300 mb-1">Telefone</label>
               <input
                 type="text"
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                className="odyssey-input"
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">WhatsApp</label>
+              <label className="block text-xs font-medium text-slate-300 mb-1">WhatsApp</label>
               <input
                 type="text"
                 value={whatsapp}
                 onChange={(e) => setWhatsapp(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                className="odyssey-input"
               />
             </div>
             <div className="md:col-span-2">
-              <label className="block text-xs font-medium text-slate-700 mb-1">E-mail</label>
+              <label className="block text-xs font-medium text-slate-300 mb-1">E-mail</label>
               <input
                 type="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                className="odyssey-input"
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">
+              <label className="block text-xs font-medium text-slate-300 mb-1">
                 Observações
               </label>
               <input
                 type="text"
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                className="odyssey-input"
               />
             </div>
           </div>
@@ -260,82 +257,73 @@ export const ClientsDirectoryPage: React.FC = () => {
             <button
               type="button"
               onClick={() => setFormOpen(false)}
-              className="px-4 py-2 text-xs font-medium text-slate-700 border border-slate-300 rounded-lg hover:bg-slate-50"
+              className="odyssey-btn-outline h-9 px-4 text-xs"
             >
               Cancelar
             </button>
-            <button
-              type="submit"
-              className="px-4 py-2 text-xs font-medium text-white bg-[#0B3B60] hover:bg-[#082F4F] rounded-lg"
-            >
+            <button type="submit" className="odyssey-btn-primary h-9 px-4 text-xs">
               Salvar cliente
             </button>
           </div>
         </form>
       )}
 
-      <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-        <div className="p-4 border-b border-slate-200">
-          <div className="relative max-w-sm">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="search"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Buscar por nome, CPF, telefone ou e-mail..."
-              className="w-full rounded-lg border border-slate-300 pl-9 pr-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#0B3B60]/25 focus:border-[#0B3B60]"
-            />
-          </div>
+      <section className="content-band space-y-4">
+        <div className="relative max-w-sm">
+          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input
+            type="search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Buscar por nome, CPF, telefone ou e-mail..."
+            className="odyssey-input pl-9"
+          />
         </div>
 
         {loading ? (
-          <div className="p-6 text-sm text-slate-500">Carregando clientes...</div>
+          <div className="py-6 text-sm text-slate-400">Carregando clientes...</div>
         ) : clients.length === 0 ? (
-          <div className="p-10 text-center">
-            <Users className="w-8 h-8 text-slate-300 mx-auto" />
-            <p className="mt-2 text-sm font-medium text-slate-800">
-              Nenhum cliente cadastrado
-            </p>
-            <p className="mt-1 text-xs text-slate-500">
+          <div className="empty-state">
+            <Users className="w-8 h-8" />
+            <h3>Nenhum cliente cadastrado</h3>
+            <p>
               Cadastre clientes aqui ou diretamente ao criar reservas dentro de uma excursão.
             </p>
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
+            <table className="occupancy-table">
               <thead>
-                <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-medium text-slate-500">
-                  <th className="py-2.5 px-4">Nome completo</th>
-                  <th className="py-2.5 px-4">CPF</th>
-                  <th className="py-2.5 px-4">WhatsApp / Telefone</th>
-                  <th className="py-2.5 px-4">Nascimento</th>
-                  <th className="py-2.5 px-4">E-mail</th>
-                  <th className="py-2.5 px-4 text-right">Ações</th>
+                <tr>
+                  <th>Nome completo</th>
+                  <th>CPF</th>
+                  <th>WhatsApp / Telefone</th>
+                  <th>Nascimento</th>
+                  <th>E-mail</th>
+                  <th className="text-right">Ações</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 text-sm">
+              <tbody>
                 {clients.map((c) => (
-                  <tr key={c.id} className="hover:bg-slate-50/70">
-                    <td className="py-2.5 px-4 font-medium text-slate-900">{c.fullName}</td>
-                    <td className="py-2.5 px-4 font-mono text-xs tabular-nums text-slate-600">
+                  <tr key={c.id}>
+                    <td>{c.fullName}</td>
+                    <td className="font-mono text-slate-300">
                       {c.cpf ? formatCPF(c.cpf) : '—'}
                     </td>
-                    <td className="py-2.5 px-4 text-xs text-slate-600">
+                    <td className="text-slate-300">
                       {c.whatsapp || c.phone || '—'}
                     </td>
-                    <td className="py-2.5 px-4 font-mono text-xs tabular-nums text-slate-600">
+                    <td className="font-mono text-slate-300">
                       {c.birthDate ? formatDateBR(c.birthDate) : '—'}
                     </td>
-                    <td className="py-2.5 px-4 text-xs text-slate-600">
-                      {c.email || '—'}
-                    </td>
-                    <td className="py-2.5 px-4 text-right">
+                    <td className="text-slate-300">{c.email || '—'}</td>
+                    <td className="text-right">
                       <button
                         type="button"
                         onClick={() => openEdit(c)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-[#0B3B60] hover:bg-[#E6F0F8] rounded-md"
+                        className="odyssey-btn-outline h-7 px-2.5 text-xs"
                       >
-                        <Edit2 className="w-3.5 h-3.5" />
+                        <Edit2 className="w-3 h-3 text-sky-400" />
                         Editar
                       </button>
                     </td>
@@ -345,7 +333,7 @@ export const ClientsDirectoryPage: React.FC = () => {
             </table>
           </div>
         )}
-      </div>
+      </section>
     </div>
   );
 };
