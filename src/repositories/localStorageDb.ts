@@ -1,10 +1,15 @@
 import {
+  CaravanasTransfer,
   Client,
   CostItem,
+  DirectPassenger,
+  DirectPassengerPayment,
   Excursion,
   Participant,
   PaymentTransaction,
   Reservation,
+  SupplierExpense,
+  SupplierPayment,
 } from '../types/domain';
 
 export interface OdysseyDatabaseSchema {
@@ -15,6 +20,12 @@ export interface OdysseyDatabaseSchema {
   reservations: Reservation[];
   participants: Participant[];
   payments: PaymentTransaction[];
+  directPassengers: DirectPassenger[];
+  directPassengerPayments: DirectPassengerPayment[];
+  caravanasTransfers: CaravanasTransfer[];
+  supplierExpenses: SupplierExpense[];
+  supplierPayments: SupplierPayment[];
+  customExpenseCategories: string[];
 }
 
 export interface OdysseyBackupEnvelope {
@@ -36,6 +47,9 @@ export interface StorageHealthStatus {
     reservations: number;
     participants: number;
     payments: number;
+    directPassengers: number;
+    caravanasTransfers: number;
+    supplierExpenses: number;
   };
 }
 
@@ -50,6 +64,12 @@ const EMPTY_DB: OdysseyDatabaseSchema = {
   reservations: [],
   participants: [],
   payments: [],
+  directPassengers: [],
+  directPassengerPayments: [],
+  caravanasTransfers: [],
+  supplierExpenses: [],
+  supplierPayments: [],
+  customExpenseCategories: [],
 };
 
 export class StorageCorruptionError extends Error {
@@ -119,6 +139,26 @@ function validateRecordArray<T extends { id: string }>(
   return raw as T[];
 }
 
+function validateStringArray(raw: unknown, collectionName: string): string[] {
+  if (raw === undefined) return [];
+  if (!Array.isArray(raw)) {
+    throw new Error(`Coleção "${collectionName}" inválida (esperado lista de textos).`);
+  }
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const item of raw) {
+    if (typeof item !== 'string') continue;
+    const trimmed = item.trim();
+    if (!trimmed) continue;
+    const key = trimmed.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      out.push(trimmed);
+    }
+  }
+  return out;
+}
+
 function validateAndNormalizeSchema(candidate: unknown): OdysseyDatabaseSchema {
   if (!isPlainObject(candidate)) {
     throw new Error('Estrutura raiz do banco de dados inválida (esperado objeto JSON).');
@@ -141,6 +181,30 @@ function validateAndNormalizeSchema(candidate: unknown): OdysseyDatabaseSchema {
     reservations: validateRecordArray<Reservation>(candidate.reservations, 'reservations'),
     participants: validateRecordArray<Participant>(candidate.participants, 'participants'),
     payments: validateRecordArray<PaymentTransaction>(candidate.payments, 'payments'),
+    directPassengers: validateRecordArray<DirectPassenger>(
+      candidate.directPassengers,
+      'directPassengers'
+    ),
+    directPassengerPayments: validateRecordArray<DirectPassengerPayment>(
+      candidate.directPassengerPayments,
+      'directPassengerPayments'
+    ),
+    caravanasTransfers: validateRecordArray<CaravanasTransfer>(
+      candidate.caravanasTransfers,
+      'caravanasTransfers'
+    ),
+    supplierExpenses: validateRecordArray<SupplierExpense>(
+      candidate.supplierExpenses,
+      'supplierExpenses'
+    ),
+    supplierPayments: validateRecordArray<SupplierPayment>(
+      candidate.supplierPayments,
+      'supplierPayments'
+    ),
+    customExpenseCategories: validateStringArray(
+      candidate.customExpenseCategories,
+      'customExpenseCategories'
+    ),
   };
 }
 
@@ -148,6 +212,8 @@ function validateReferentialIntegrity(data: OdysseyDatabaseSchema): void {
   const excursionIds = new Set(data.excursions.map((e) => e.id));
   const reservationIds = new Set(data.reservations.map((r) => r.id));
   const participantIds = new Set(data.participants.map((p) => p.id));
+  const directPassengerIds = new Set(data.directPassengers.map((p) => p.id));
+  const supplierExpenseIds = new Set(data.supplierExpenses.map((e) => e.id));
 
   for (const cost of data.costs) {
     if (!excursionIds.has(cost.excursionId)) {
@@ -178,6 +244,41 @@ function validateReferentialIntegrity(data: OdysseyDatabaseSchema): void {
     ) {
       throw new Error(
         `Movimentação "${pay.id}" referencia excursão, reserva ou participante inexistente.`
+      );
+    }
+  }
+  for (const dp of data.directPassengers) {
+    if (!excursionIds.has(dp.excursionId)) {
+      throw new Error(
+        `Passageiro direto "${dp.id}" referencia excursão inexistente "${dp.excursionId}".`
+      );
+    }
+  }
+  for (const dpp of data.directPassengerPayments) {
+    if (!excursionIds.has(dpp.excursionId) || !directPassengerIds.has(dpp.passengerId)) {
+      throw new Error(
+        `Pagamento direto "${dpp.id}" referencia excursão ou passageiro inexistente.`
+      );
+    }
+  }
+  for (const tr of data.caravanasTransfers) {
+    if (!excursionIds.has(tr.excursionId)) {
+      throw new Error(
+        `Repasse Caravanas "${tr.id}" referencia excursão inexistente "${tr.excursionId}".`
+      );
+    }
+  }
+  for (const exp of data.supplierExpenses) {
+    if (!excursionIds.has(exp.excursionId)) {
+      throw new Error(
+        `Despesa de fornecedor "${exp.id}" referencia excursão inexistente "${exp.excursionId}".`
+      );
+    }
+  }
+  for (const sp of data.supplierPayments) {
+    if (!excursionIds.has(sp.excursionId) || !supplierExpenseIds.has(sp.expenseId)) {
+      throw new Error(
+        `Pagamento de fornecedor "${sp.id}" referencia excursão ou despesa inexistente.`
       );
     }
   }
@@ -305,6 +406,9 @@ export class LocalStorageDatabase {
           reservations: 0,
           participants: 0,
           payments: 0,
+          directPassengers: 0,
+          caravanasTransfers: 0,
+          supplierExpenses: 0,
         },
       };
     }
@@ -322,6 +426,9 @@ export class LocalStorageDatabase {
           reservations: data.reservations.length,
           participants: data.participants.length,
           payments: data.payments.length,
+          directPassengers: data.directPassengers.length,
+          caravanasTransfers: data.caravanasTransfers.length,
+          supplierExpenses: data.supplierExpenses.length,
         },
       };
     } catch (err) {

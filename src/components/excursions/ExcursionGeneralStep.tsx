@@ -2,6 +2,9 @@ import React, { useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
+  CheckCircle2,
+  ExternalLink,
+  Link2,
   MapPin,
   Plus,
   Trash2,
@@ -10,17 +13,20 @@ import {
   BoardingPoint,
   DestinationLocation,
   Excursion,
+  ExcursionLifecycleStatus,
   ItineraryStop,
   TransportType,
 } from '../../types/domain';
 import {
   calculateNights,
   formatDurationLabel,
+  normalizeExcursionStatus,
   validateExcursionDates,
 } from '../../domain/dates';
 import { getValidBlockedSeatsSet, normalizeSeatNumber } from '../../domain/rules';
 import { generateId } from '../../repositories/localStorageDb';
 import { DestinationAutocomplete } from './DestinationAutocomplete';
+import { MoneyInput } from '../ui/MoneyInput';
 
 export type ExcursionDraftData = Omit<Excursion, 'id' | 'createdAt' | 'updatedAt'> & {
   id?: string;
@@ -269,16 +275,18 @@ export const ExcursionGeneralStep: React.FC<ExcursionGeneralStepProps> = ({
     setBlockedSeatInput('');
   };
 
+  const currentLifecycle = normalizeExcursionStatus(draft.status);
+
   return (
     <div className="space-y-5">
-      {/* 01 Identificação e Destinos */}
+      {/* 01 Identificação, Destinos, Valor e Situação */}
       <section className="content-band space-y-4">
         <div className="flex items-center gap-2.5 border-b border-white/10 pb-3">
           <span className="w-6 h-6 rounded-md bg-sky-500/20 border border-sky-400/30 text-sky-300 font-mono text-xs font-bold flex items-center justify-center shrink-0">
             01
           </span>
           <h3 className="font-display text-sm font-semibold text-white">
-            Identificação e Destinos
+            Identificação, Destino e Preço Base
           </h3>
         </div>
 
@@ -307,6 +315,157 @@ export const ExcursionGeneralStep: React.FC<ExcursionGeneralStepProps> = ({
             />
             {errors.name && <p className="mt-1 text-xs text-red-400">{errors.name}</p>}
           </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          <div>
+            <label className="block text-xs font-medium text-slate-300 mb-1">
+              Valor cobrado por passageiro (R$)
+            </label>
+            <MoneyInput
+              valueCents={draft.pricingConfig.currentSalePriceCents}
+              onChangeCents={(cents) =>
+                onChange({
+                  ...draft,
+                  pricingConfig: {
+                    ...draft.pricingConfig,
+                    currentSalePriceCents: cents,
+                  },
+                })
+              }
+            />
+            <p className="mt-1 text-[11px] text-slate-400">
+              Preço de venda padrão da passagem (não confundir com custo operacional). Preenchido automaticamente nos passageiros diretos.
+            </p>
+            {errors.salePrice && (
+              <p className="mt-1 text-xs text-red-400">{errors.salePrice}</p>
+            )}
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-slate-300 mb-1">
+              Situação da excursão
+            </label>
+            <select
+              value={currentLifecycle}
+              onChange={(e) =>
+                onChange({
+                  ...draft,
+                  status: e.target.value as ExcursionLifecycleStatus,
+                })
+              }
+              className="odyssey-select"
+            >
+              <option value="planejamento">Planejamento</option>
+              <option value="vendas_abertas">Vendas abertas</option>
+              <option value="confirmada">Confirmada</option>
+              <option value="em_andamento">Em andamento</option>
+              <option value="realizada">Realizada</option>
+              <option value="cancelada">Cancelada</option>
+            </select>
+          </div>
+
+          <div>
+            <DestinationAutocomplete
+              label="Local de saída (cidade de origem)"
+              mode="city"
+              value={originLocation}
+              onSelect={(loc) => {
+                setOriginLocation(loc);
+                onChange({ ...draft, originCity: loc ? loc.displayName : '' });
+              }}
+              placeholder="Ex: Presidente Prudente - SP"
+            />
+          </div>
+        </div>
+
+        {/* Registro obrigatório sobre a plataforma Caravanas */}
+        <div
+          className={`p-4 rounded-xl border space-y-3 ${
+            errors.caravanasRegistered
+              ? 'border-red-400/60 bg-red-500/10'
+              : 'border-sky-400/25 bg-sky-500/[0.06]'
+          }`}
+        >
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <p className="text-xs font-semibold text-white">
+                Esta excursão já foi cadastrada na plataforma Caravanas?{' '}
+                <span className="text-red-400">*</span>
+              </p>
+              <p className="text-[11px] text-slate-400 mt-0.5">
+                A Caravanas controla as vendas online e o mapa de assentos; o Odyssey consolida as vendas diretas (poltronas bloqueadas), repasses e fornecedores.
+              </p>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() =>
+                  onChange({ ...draft, caravanasRegistered: true })
+                }
+                className={`px-3.5 py-1.5 rounded-lg text-xs font-medium border transition-colors ${
+                  draft.caravanasRegistered === true
+                    ? 'bg-emerald-600 text-white border-emerald-400/50'
+                    : 'bg-white/[0.04] text-slate-300 border-white/15 hover:bg-white/10'
+                }`}
+              >
+                <CheckCircle2 className="w-3.5 h-3.5 inline mr-1" />
+                Sim, cadastrada
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  onChange({
+                    ...draft,
+                    caravanasRegistered: false,
+                    caravanasUrl: '',
+                  })
+                }
+                className={`px-3.5 py-1.5 rounded-lg text-xs font-medium border transition-colors ${
+                  draft.caravanasRegistered === false
+                    ? 'bg-amber-600/80 text-white border-amber-400/50'
+                    : 'bg-white/[0.04] text-slate-300 border-white/15 hover:bg-white/10'
+                }`}
+              >
+                Ainda não cadastrada
+              </button>
+            </div>
+          </div>
+
+          {errors.caravanasRegistered && (
+            <p className="text-xs text-red-400">{errors.caravanasRegistered}</p>
+          )}
+
+          {draft.caravanasRegistered === true && (
+            <div>
+              <label className="block text-xs font-medium text-slate-300 mb-1">
+                Link da excursão na Caravanas (opcional)
+              </label>
+              <div className="relative">
+                <Link2 className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="url"
+                  value={draft.caravanasUrl || ''}
+                  onChange={(e) =>
+                    onChange({ ...draft, caravanasUrl: e.target.value })
+                  }
+                  placeholder="https://caravanas.com.br/excursao/..."
+                  className={`odyssey-input pl-9 ${
+                    errors.caravanasUrl ? 'border-red-400/70' : ''
+                  }`}
+                />
+              </div>
+              {errors.caravanasUrl && (
+                <p className="mt-1 text-xs text-red-400">{errors.caravanasUrl}</p>
+              )}
+              {draft.caravanasUrl && !errors.caravanasUrl && (
+                <p className="mt-1 text-[11px] text-sky-300 inline-flex items-center gap-1">
+                  <ExternalLink className="w-3 h-3" />
+                  Link será exibido no painel da excursão com abertura segura.
+                </p>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Destinos adicionais */}
@@ -355,13 +514,13 @@ export const ExcursionGeneralStep: React.FC<ExcursionGeneralStepProps> = ({
           </div>
           <div>
             <label className="block text-xs font-medium text-slate-300 mb-1">
-              Observações operacionais internas
+              Observações gerais
             </label>
             <textarea
               rows={2}
               value={draft.notes}
               onChange={(e) => onChange({ ...draft, notes: e.target.value })}
-              placeholder="Notas sobre deslocamento, regras ou logística..."
+              placeholder="Notas sobre deslocamento, regras, bloqueios na Caravanas..."
               className="odyssey-textarea"
             />
           </div>
@@ -847,7 +1006,7 @@ export const ExcursionGeneralStep: React.FC<ExcursionGeneralStepProps> = ({
                 value={blockedSeatInput}
                 onChange={(e) => setBlockedSeatInput(e.target.value)}
                 placeholder="Nº do assento (ex: 1)"
-                className="odyssey-input w-44 font-mono"
+                className="odyssey-input flex-1 min-w-[140px] sm:w-44 sm:flex-none font-mono"
               />
               <button
                 type="button"
@@ -919,7 +1078,7 @@ export const ExcursionGeneralStep: React.FC<ExcursionGeneralStepProps> = ({
                 Roteiro e Paradas
               </h3>
               <p className="text-xs text-slate-400">
-                Organize cidade de origem, paradas intermediárias e pontos turísticos
+                Organize paradas intermediárias e pontos turísticos da viagem
               </p>
             </div>
           </div>
@@ -931,19 +1090,6 @@ export const ExcursionGeneralStep: React.FC<ExcursionGeneralStepProps> = ({
             <Plus className="w-3.5 h-3.5" />
             Adicionar parada
           </button>
-        </div>
-
-        <div className="max-w-md">
-          <DestinationAutocomplete
-            label="Cidade de origem"
-            mode="city"
-            value={originLocation}
-            onSelect={(loc) => {
-              setOriginLocation(loc);
-              onChange({ ...draft, originCity: loc ? loc.displayName : '' });
-            }}
-            placeholder="Busque a cidade de origem (ex: São Paulo, Presidente Prudente)..."
-          />
         </div>
 
         {draft.itineraryStops.length > 0 && (

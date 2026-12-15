@@ -214,7 +214,7 @@ export const ExcursionCalendar: React.FC<ExcursionCalendarProps> = ({
               </button>
             </div>
 
-            <div className="view-tabs" role="group" aria-label="Modo de visualização">
+            <div className="view-tabs view-tabs-equal" role="group" aria-label="Modo de visualização">
               <button
                 type="button"
                 aria-pressed={view === 'month'}

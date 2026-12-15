@@ -20,10 +20,13 @@ export function parseBRLToCents(input: string): number {
   const cleaned = input.replace(/[^\d,.-]/g, '').trim();
   if (!cleaned) return 0;
 
-  // Se houver virgula, considera formato pt-BR (pontos de milhar e virgula decimal)
   let normalized = cleaned;
   if (cleaned.includes(',')) {
+    // Formato pt-BR com virgula decimal: remove pontos de milhar e troca virgula por ponto
     normalized = cleaned.replace(/\./g, '').replace(',', '.');
+  } else if (/^-?\d{1,3}(\.\d{3})+$/.test(cleaned)) {
+    // Formato pt-BR apenas com pontos de milhar sem centavos (ex: "1.200")
+    normalized = cleaned.replace(/\./g, '');
   }
 
   const parsed = Number(normalized);

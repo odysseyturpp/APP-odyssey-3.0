@@ -1,7 +1,9 @@
 import {
   Excursion,
   ExcursionComputedStatus,
+  ExcursionLifecycleStatus,
   ExcursionModality,
+  ExcursionRecordStatus,
 } from '../types/domain';
 
 export function todayISO(): string {
@@ -179,8 +181,56 @@ export function formatShortDateBR(dateStr: string): string {
   return `${d}/${m}`;
 }
 
+export function normalizeExcursionStatus(
+  status: ExcursionRecordStatus | undefined
+): ExcursionLifecycleStatus {
+  switch (status) {
+    case 'cancelada':
+      return 'cancelada';
+    case 'realizada':
+      return 'realizada';
+    case 'em_andamento':
+      return 'em_andamento';
+    case 'confirmada':
+      return 'confirmada';
+    case 'vendas_abertas':
+    case 'ativa':
+      return 'vendas_abertas';
+    case 'planejamento':
+    case 'rascunho':
+    default:
+      return 'planejamento';
+  }
+}
+
 /**
- * Deriva a situacao operacional atual da excurssao considerando rascunho/cancelada e datas reais.
+ * Retorna o status operacional completo de 6 estagios da excurssao.
+ */
+export function getExcursionLifecycleStatus(
+  excursion: Pick<
+    Excursion,
+    'status' | 'departureDate' | 'departureTime' | 'returnDate' | 'returnTime'
+  >,
+  referenceNow: Date = new Date()
+): ExcursionLifecycleStatus {
+  const normalized = normalizeExcursionStatus(excursion.status);
+  if (normalized === 'cancelada') return 'cancelada';
+  if (normalized === 'realizada') return 'realizada';
+  if (normalized === 'em_andamento') return 'em_andamento';
+  if (normalized === 'planejamento') return 'planejamento';
+
+  const start = combineDateTime(excursion.departureDate, excursion.departureTime);
+  const end = combineDateTime(excursion.returnDate, excursion.returnTime);
+  if (!start || !end) return normalized;
+
+  const nowMs = referenceNow.getTime();
+  if (nowMs >= start.getTime() && nowMs <= end.getTime()) return 'em_andamento';
+  if (nowMs > end.getTime()) return 'realizada';
+  return normalized;
+}
+
+/**
+ * Deriva a situacao resumida da excurssao mantendo compatibilidade com Dashboard e calendario.
  */
 export function computeExcursionStatus(
   excursion: Pick<
@@ -189,18 +239,12 @@ export function computeExcursionStatus(
   >,
   referenceNow: Date = new Date()
 ): ExcursionComputedStatus {
-  if (excursion.status === 'cancelada') return 'cancelada';
-  if (excursion.status === 'rascunho') return 'rascunho';
-
-  const start = combineDateTime(excursion.departureDate, excursion.departureTime);
-  const end = combineDateTime(excursion.returnDate, excursion.returnTime);
-
-  if (!start || !end) return 'proxima';
-
-  const nowMs = referenceNow.getTime();
-  if (nowMs < start.getTime()) return 'proxima';
-  if (nowMs >= start.getTime() && nowMs <= end.getTime()) return 'em_andamento';
-  return 'realizada';
+  const lifecycle = getExcursionLifecycleStatus(excursion, referenceNow);
+  if (lifecycle === 'cancelada') return 'cancelada';
+  if (lifecycle === 'planejamento') return 'rascunho';
+  if (lifecycle === 'em_andamento') return 'em_andamento';
+  if (lifecycle === 'realizada') return 'realizada';
+  return 'proxima';
 }
 
 export function excursionSpansDate(

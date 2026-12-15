@@ -454,10 +454,12 @@ export const AppShell: React.FC<AppShellProps> = ({
               <button
                 type="button"
                 onClick={primaryAction.onClick}
-                className="odyssey-btn-primary h-9 px-3.5 text-xs"
+                aria-label={primaryAction.label}
+                className="odyssey-btn-primary min-h-10 sm:min-h-9 px-3 sm:px-3.5 text-xs"
               >
                 <Plus className="w-4 h-4 shrink-0" />
-                <span>{primaryAction.label}</span>
+                <span className="hidden sm:inline">{primaryAction.label}</span>
+                <span className="sm:hidden">Nova</span>
               </button>
             )}
           </div>
@@ -488,17 +490,17 @@ export const AppShell: React.FC<AppShellProps> = ({
       {/* Quick Search Modal (Ctrl+K) */}
       {searchOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-start justify-center bg-slate-950/75 backdrop-blur-sm p-4 pt-16 md:pt-24"
+          className="fixed inset-0 z-50 flex items-start justify-center bg-slate-950/75 backdrop-blur-sm p-3 sm:p-4 pt-12 sm:pt-16 md:pt-24"
           onClick={() => setSearchOpen(false)}
           role="dialog"
           aria-modal="true"
           aria-label="Busca rápida de excursões"
         >
           <div
-            className="glass-modal rounded-2xl w-full max-w-xl p-5 space-y-4"
+            className="glass-modal rounded-2xl w-full max-w-xl max-h-[85dvh] flex flex-col p-4 sm:p-5 space-y-4 overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center justify-between gap-3 shrink-0">
               <div>
                 <h2 className="font-display text-sm font-semibold text-white">
                   Busca rápida de excursões
@@ -510,7 +512,7 @@ export const AppShell: React.FC<AppShellProps> = ({
               <button
                 type="button"
                 onClick={() => setSearchOpen(false)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 transition-colors"
+                className="min-w-10 min-h-10 sm:min-w-8 sm:min-h-8 inline-flex items-center justify-center rounded-lg text-slate-400 hover:text-white hover:bg-white/10 transition-colors shrink-0"
                 aria-label="Fechar busca"
               >
                 <X className="w-4 h-4" />

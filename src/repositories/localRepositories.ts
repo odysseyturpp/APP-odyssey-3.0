@@ -1,17 +1,25 @@
 import {
+  CaravanasTransfer,
   Client,
   CostItem,
+  DirectPassenger,
+  DirectPassengerPayment,
   Excursion,
   Participant,
   PaymentTransaction,
   Reservation,
+  SupplierExpense,
+  SupplierPayment,
 } from '../types/domain';
 import {
+  ICaravanasTransferRepository,
   IClientRepository,
   ICostRepository,
+  IDirectPassengerRepository,
   IExcursionRepository,
   IPaymentRepository,
   IReservationRepository,
+  ISupplierExpenseRepository,
   RepositoryContainer,
 } from './interfaces';
 import { defaultDatabase, LocalStorageDatabase } from './localStorageDb';
@@ -176,12 +184,151 @@ export function createLocalRepositories(
     },
   };
 
+  const directPassengers: IDirectPassengerRepository = {
+    async getAllPassengers() {
+      return db.read().directPassengers;
+    },
+    async getByExcursionId(excursionId: string) {
+      return db.read().directPassengers.filter((p) => p.excursionId === excursionId);
+    },
+    async getById(id: string) {
+      return db.read().directPassengers.find((p) => p.id === id) ?? null;
+    },
+    async savePassenger(passenger: DirectPassenger) {
+      db.update((state) => ({
+        ...state,
+        directPassengers: upsertById(state.directPassengers, passenger),
+      }));
+      return passenger;
+    },
+    async deletePassenger(id: string) {
+      db.update((state) => ({
+        ...state,
+        directPassengers: state.directPassengers.filter((p) => p.id !== id),
+      }));
+    },
+    async getAllPayments() {
+      return db.read().directPassengerPayments;
+    },
+    async getPaymentsByExcursionId(excursionId: string) {
+      return db
+        .read()
+        .directPassengerPayments.filter((p) => p.excursionId === excursionId);
+    },
+    async getPaymentsByPassengerId(passengerId: string) {
+      return db
+        .read()
+        .directPassengerPayments.filter((p) => p.passengerId === passengerId);
+    },
+    async appendPayment(payment: DirectPassengerPayment) {
+      db.update((state) => ({
+        ...state,
+        directPassengerPayments: [...state.directPassengerPayments, payment],
+      }));
+      return payment;
+    },
+  };
+
+  const caravanasTransfers: ICaravanasTransferRepository = {
+    async getAll() {
+      return db.read().caravanasTransfers;
+    },
+    async getByExcursionId(excursionId: string) {
+      return db.read().caravanasTransfers.filter((t) => t.excursionId === excursionId);
+    },
+    async getById(id: string) {
+      return db.read().caravanasTransfers.find((t) => t.id === id) ?? null;
+    },
+    async save(transfer: CaravanasTransfer) {
+      db.update((state) => ({
+        ...state,
+        caravanasTransfers: upsertById(state.caravanasTransfers, transfer),
+      }));
+      return transfer;
+    },
+    async delete(id: string) {
+      db.update((state) => ({
+        ...state,
+        caravanasTransfers: state.caravanasTransfers.filter((t) => t.id !== id),
+      }));
+    },
+  };
+
+  const supplierExpenses: ISupplierExpenseRepository = {
+    async getAllExpenses() {
+      return db.read().supplierExpenses;
+    },
+    async getExpensesByExcursionId(excursionId: string) {
+      return db.read().supplierExpenses.filter((e) => e.excursionId === excursionId);
+    },
+    async getExpenseById(id: string) {
+      return db.read().supplierExpenses.find((e) => e.id === id) ?? null;
+    },
+    async saveExpense(expense: SupplierExpense) {
+      db.update((state) => ({
+        ...state,
+        supplierExpenses: upsertById(state.supplierExpenses, expense),
+      }));
+      return expense;
+    },
+    async deleteExpense(id: string) {
+      db.update((state) => ({
+        ...state,
+        supplierExpenses: state.supplierExpenses.filter((e) => e.id !== id),
+        supplierPayments: state.supplierPayments.filter((p) => p.expenseId !== id),
+      }));
+    },
+    async getAllPayments() {
+      return db.read().supplierPayments;
+    },
+    async getPaymentsByExcursionId(excursionId: string) {
+      return db.read().supplierPayments.filter((p) => p.excursionId === excursionId);
+    },
+    async getPaymentsByExpenseId(expenseId: string) {
+      return db.read().supplierPayments.filter((p) => p.expenseId === expenseId);
+    },
+    async appendPayment(payment: SupplierPayment) {
+      db.update((state) => ({
+        ...state,
+        supplierPayments: [...state.supplierPayments, payment],
+      }));
+      return payment;
+    },
+    async deletePayment(id: string) {
+      db.update((state) => ({
+        ...state,
+        supplierPayments: state.supplierPayments.filter((p) => p.id !== id),
+      }));
+    },
+    async getCustomCategories() {
+      return db.read().customExpenseCategories;
+    },
+    async addCustomCategory(category: string) {
+      const clean = category.trim();
+      if (!clean) return db.read().customExpenseCategories;
+      const updated = db.update((state) => {
+        const exists = state.customExpenseCategories.some(
+          (c) => c.toLowerCase() === clean.toLowerCase()
+        );
+        if (exists) return state;
+        return {
+          ...state,
+          customExpenseCategories: [...state.customExpenseCategories, clean],
+        };
+      });
+      return updated.customExpenseCategories;
+    },
+  };
+
   const container: RepositoryContainer = {
     excursions,
     costs,
     clients,
     reservations,
     payments,
+    directPassengers,
+    caravanasTransfers,
+    supplierExpenses,
     async runAtomic<T>(operation: (repos: RepositoryContainer) => Promise<T>): Promise<T> {
       return db.runInTransaction(() => operation(container));
     },

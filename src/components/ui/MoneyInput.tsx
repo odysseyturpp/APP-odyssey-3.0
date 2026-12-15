@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { centsToInputBRL, parseBRLToCents } from '../../domain/money';
 
 interface MoneyInputProps {
@@ -22,10 +22,16 @@ export const MoneyInput: React.FC<MoneyInputProps> = ({
     valueCents > 0 ? centsToInputBRL(valueCents) : ''
   );
   const [focused, setFocused] = useState(false);
+  const lastEmittedCentsRef = useRef<number>(valueCents);
 
   useEffect(() => {
-    if (!focused) {
+    const externalChange = valueCents !== lastEmittedCentsRef.current;
+    if (externalChange) {
+      lastEmittedCentsRef.current = valueCents;
       setText(valueCents > 0 ? centsToInputBRL(valueCents) : '');
+    } else if (!focused) {
+      const formatted = valueCents > 0 ? centsToInputBRL(valueCents) : '';
+      setText((prev) => (prev === formatted ? prev : formatted));
     }
   }, [valueCents, focused]);
 
@@ -45,13 +51,18 @@ export const MoneyInput: React.FC<MoneyInputProps> = ({
         onBlur={() => {
           setFocused(false);
           const cents = parseBRLToCents(text);
-          onChangeCents(cents);
+          lastEmittedCentsRef.current = cents;
+          if (cents !== valueCents) {
+            onChangeCents(cents);
+          }
           setText(cents > 0 ? centsToInputBRL(cents) : '');
         }}
         onChange={(e) => {
           const val = e.target.value;
           setText(val);
-          onChangeCents(parseBRLToCents(val));
+          const cents = parseBRLToCents(val);
+          lastEmittedCentsRef.current = cents;
+          onChangeCents(cents);
         }}
         className="odyssey-input pl-10 pr-3 font-mono tabular-nums"
       />

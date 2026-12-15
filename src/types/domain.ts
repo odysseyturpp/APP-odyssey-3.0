@@ -8,7 +8,23 @@ export type AppRoute =
 
 export type ExcursionModality = 'bate_e_volta' | 'pernoite';
 
-export type ExcursionRecordStatus = 'rascunho' | 'ativa' | 'cancelada';
+export type ExcursionRecordStatus =
+  | 'planejamento'
+  | 'vendas_abertas'
+  | 'confirmada'
+  | 'em_andamento'
+  | 'realizada'
+  | 'cancelada'
+  | 'rascunho'
+  | 'ativa';
+
+export type ExcursionLifecycleStatus =
+  | 'planejamento'
+  | 'vendas_abertas'
+  | 'confirmada'
+  | 'em_andamento'
+  | 'realizada'
+  | 'cancelada';
 
 export type ExcursionComputedStatus =
   | 'rascunho'
@@ -115,6 +131,12 @@ export interface Excursion {
   itineraryStops: ItineraryStop[];
   pricingConfig: PricingConfig;
   status: ExcursionRecordStatus;
+  /** Registro obrigatório sobre cadastro na plataforma Caravanas */
+  caravanasRegistered?: boolean | null;
+  caravanasUrl?: string;
+  /** Observações e data do fechamento operacional/financeiro */
+  closingNotes?: string;
+  closedAt?: string;
   cancellationReason?: string;
   cancelledAt?: string;
   createdAt: string;
@@ -336,9 +358,210 @@ export interface ExcursionFinancialRollup {
 export interface OperationalAlert {
   id: string;
   severity: 'info' | 'warning' | 'danger';
-  type: 'proxima' | 'poucas_vagas' | 'pagamento_pendente' | 'info_incompleta';
+  type:
+    | 'proxima'
+    | 'poucas_vagas'
+    | 'pagamento_pendente'
+    | 'info_incompleta'
+    | 'fornecedor_vencido'
+    | 'fornecedor_proximo_vencimento';
   excursionId: string;
   excursionName: string;
   title: string;
   description: string;
+}
+
+/* ==========================================================================
+   Módulo de Excursões Reformulado — Vendas Diretas, Caravanas e Fornecedores
+   ========================================================================== */
+
+export type DirectPassengerBlockStatus = 'ativo' | 'liberado' | 'cancelado';
+
+export type DirectPaymentStatus =
+  | 'nao_pagou'
+  | 'pagamento_parcial'
+  | 'pagamento_completo'
+  | 'bloqueio_liberado'
+  | 'cancelado'
+  | 'devolucao_pendente';
+
+export type DirectPaymentMethod =
+  | 'pix'
+  | 'dinheiro'
+  | 'transferencia'
+  | 'cartao'
+  | 'outro';
+
+export interface DirectPassenger {
+  id: string;
+  excursionId: string;
+  fullName: string;
+  cpf: string;
+  whatsapp: string;
+  /** Número da poltrona bloqueada manualmente na Caravanas */
+  seatNumber: string;
+  chargedValueCents: number;
+  hasLapChild: boolean;
+  lapChildName: string;
+  lapChildNotes: string;
+  blockStatus: DirectPassengerBlockStatus;
+  notes: string;
+  /** Preenchido apenas quando houve exclusão lógica preservando histórico financeiro */
+  deletedAt?: string;
+  deletionReason?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DirectPassengerPayment {
+  id: string;
+  excursionId: string;
+  passengerId: string;
+  type: 'pagamento' | 'estorno';
+  amountCents: number;
+  date: string;
+  method: DirectPaymentMethod;
+  notes: string;
+  reversedPaymentId?: string;
+  createdAt: string;
+}
+
+export interface DirectRefundablePayment {
+  paymentId: string;
+  date: string;
+  method: DirectPaymentMethod;
+  notes: string;
+  originalAmountCents: number;
+  refundedAmountCents: number;
+  availableToRefundCents: number;
+}
+
+export interface DirectPassengerSummary {
+  passenger: DirectPassenger;
+  chargedCents: number;
+  totalPaidCents: number;
+  totalRefundedCents: number;
+  netReceivedCents: number;
+  pendingBalanceCents: number;
+  pendingRefundCents: number;
+  paymentStatus: DirectPaymentStatus;
+  payments: DirectPassengerPayment[];
+  refundablePayments: DirectRefundablePayment[];
+}
+
+export interface CaravanasTransfer {
+  id: string;
+  excursionId: string;
+  description: string;
+  netAmountCents: number;
+  receivedDate: string;
+  notes: string;
+  receiptReference?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SupplierExpenseInstallment {
+  id: string;
+  label: string;
+  dueDate: string;
+  amountCents: number;
+}
+
+export type SupplierExpenseStatus =
+  | 'pendente'
+  | 'parcialmente_pago'
+  | 'pago'
+  | 'vencido';
+
+export type SupplierPaymentMethod =
+  | 'pix'
+  | 'dinheiro'
+  | 'transferencia'
+  | 'cartao'
+  | 'boleto'
+  | 'outro';
+
+export interface SupplierExpense {
+  id: string;
+  excursionId: string;
+  supplierName: string;
+  description: string;
+  category: string;
+  contractedAmountCents: number;
+  contractedDate: string;
+  dueDate: string;
+  installments?: SupplierExpenseInstallment[];
+  notes: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SupplierPayment {
+  id: string;
+  excursionId: string;
+  expenseId: string;
+  amountCents: number;
+  paidDate: string;
+  method: SupplierPaymentMethod;
+  notes: string;
+  createdAt: string;
+}
+
+export interface SupplierExpenseSummary {
+  expense: SupplierExpense;
+  contractedAmountCents: number;
+  totalPaidCents: number;
+  remainingBalanceCents: number;
+  nextDueDate: string;
+  status: SupplierExpenseStatus;
+  isOverdue: boolean;
+  isDueSoon: boolean;
+  payments: SupplierPayment[];
+}
+
+export interface ExcursionClosingSummary {
+  /** Passageiros diretos com bloqueio ativo */
+  activeDirectPassengersCount: number;
+  /** Total de poltronas bloqueadas ativas nas vendas diretas */
+  activeBlockedSeats: string[];
+  /** Crianças de colo vinculadas a passageiros diretos ativos */
+  activeLapChildrenCount: number;
+  /** Contagem por status de pagamento (bloqueios ativos) */
+  paidCompleteCount: number;
+  paidPartialCount: number;
+  unpaidCount: number;
+  releasedBlocksCount: number;
+  cancelledPassengersCount: number;
+
+  /** Vendas diretas (somente bloqueios ativos no contratado/pendente) */
+  directContractedCents: number;
+  directReceivedCents: number;
+  directPendingCents: number;
+  directPendingRefundsCents: number;
+
+  /** Repasses líquidos recebidos da plataforma Caravanas (contados uma única vez) */
+  caravanasTransferCount: number;
+  caravanasNetTotalCents: number;
+
+  /** Despesas e fornecedores */
+  expensesCount: number;
+  expensesContractedCents: number;
+  expensesPaidCents: number;
+  expensesPendingCents: number;
+  overdueExpensesCount: number;
+  dueSoonExpensesCount: number;
+
+  /** Resultado financeiro estimado: (Vendas diretas contratadas + Repasses líquidos Caravanas) - Custos contratados */
+  consolidatedRevenueCents: number;
+  estimatedResultCents: number;
+
+  /** Fluxo de caixa real (separado do lucro estimado) */
+  cashReceivedCents: number;
+  cashPaidCents: number;
+  cashBalanceCents: number;
+
+  /** Auditoria de passageiros diretos removidos com histórico preservado */
+  archivedDirectPassengersCount?: number;
+  archivedDirectPaymentsCents?: number;
 }

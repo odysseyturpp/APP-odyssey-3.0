@@ -7,9 +7,13 @@ import {
   XCircle,
 } from 'lucide-react';
 import {
+  DirectPassengerBlockStatus,
+  DirectPaymentStatus,
   ExcursionComputedStatus,
+  ExcursionLifecycleStatus,
   PaymentObligationStatus,
   ReservationStatus,
+  SupplierExpenseStatus,
 } from '../../types/domain';
 
 export type ToastType = 'success' | 'error' | 'warning' | 'info';
@@ -55,7 +59,7 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       {children}
       <div
         aria-live="polite"
-        className="fixed bottom-20 right-4 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none md:bottom-5"
+        className="fixed bottom-[calc(4.5rem+env(safe-area-inset-bottom))] left-4 right-4 sm:left-auto sm:right-4 z-50 flex flex-col gap-2 sm:max-w-sm sm:w-full pointer-events-none md:bottom-5"
       >
         {toasts.map((toast) => (
           <div
@@ -144,11 +148,11 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 backdrop-blur-sm p-4"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/75 backdrop-blur-sm p-3 sm:p-4"
       role="dialog"
       aria-modal="true"
     >
-      <div className="glass-modal rounded-2xl max-w-md w-full p-6">
+      <div className="glass-modal rounded-2xl max-w-md w-full max-h-[90dvh] overflow-y-auto p-5 sm:p-6">
         <div className="flex items-start gap-3">
           <div
             className={`p-2 rounded-lg shrink-0 border ${
@@ -187,11 +191,11 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
           </div>
         )}
 
-        <div className="mt-6 flex items-center justify-end gap-2.5">
+        <div className="mt-6 flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-2">
           <button
             type="button"
             onClick={handleClose}
-            className="odyssey-btn-outline h-9 px-4 text-xs"
+            className="odyssey-btn-outline w-full sm:w-auto min-h-10 sm:min-h-9 px-4 text-xs"
           >
             {cancelLabel}
           </button>
@@ -200,10 +204,10 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
             onClick={handleConfirm}
             className={
               variant === 'danger'
-                ? 'odyssey-btn-danger h-9 px-4 text-xs'
+                ? 'odyssey-btn-danger w-full sm:w-auto min-h-10 sm:min-h-9 px-4 text-xs'
                 : variant === 'warning'
-                  ? 'inline-flex items-center justify-center rounded-[0.55rem] bg-amber-600 hover:bg-amber-500 border border-amber-400/30 text-white font-medium h-9 px-4 text-xs transition-colors whitespace-nowrap'
-                  : 'odyssey-btn-primary h-9 px-4 text-xs'
+                  ? 'inline-flex items-center justify-center w-full sm:w-auto rounded-[0.55rem] bg-amber-600 hover:bg-amber-500 border border-amber-400/30 text-white font-medium min-h-10 sm:min-h-9 px-4 text-xs transition-colors whitespace-nowrap'
+                  : 'odyssey-btn-primary w-full sm:w-auto min-h-10 sm:min-h-9 px-4 text-xs'
             }
           >
             {confirmLabel}
@@ -319,6 +323,171 @@ export const PaymentStatusLabel: React.FC<{ status: PaymentObligationStatus }> =
         <span className="status-badge status-neutral">
           <span className="dot" />
           Cancelado
+        </span>
+      );
+    case 'pendente':
+    default:
+      return (
+        <span className="status-badge status-attention">
+          <span className="dot" />
+          Pendente
+        </span>
+      );
+  }
+};
+
+export const ExcursionLifecycleBadge: React.FC<{ status: ExcursionLifecycleStatus }> = ({
+  status,
+}) => {
+  switch (status) {
+    case 'vendas_abertas':
+      return (
+        <span className="status-badge status-scheduled">
+          <span className="dot" />
+          Vendas abertas
+        </span>
+      );
+    case 'confirmada':
+      return (
+        <span className="status-badge status-confirmed">
+          <span className="dot" />
+          Confirmada
+        </span>
+      );
+    case 'em_andamento':
+      return (
+        <span className="status-badge status-confirmed">
+          <span className="dot" />
+          Em andamento
+        </span>
+      );
+    case 'realizada':
+      return (
+        <span className="status-badge status-neutral">
+          <span className="dot" />
+          Realizada
+        </span>
+      );
+    case 'cancelada':
+      return (
+        <span className="status-badge status-cancelled">
+          <span className="dot" />
+          Cancelada
+        </span>
+      );
+    case 'planejamento':
+    default:
+      return (
+        <span className="status-badge status-attention">
+          <span className="dot" />
+          Planejamento
+        </span>
+      );
+  }
+};
+
+export const DirectBlockStatusLabel: React.FC<{ status: DirectPassengerBlockStatus }> = ({
+  status,
+}) => {
+  switch (status) {
+    case 'ativo':
+      return (
+        <span className="status-badge status-confirmed">
+          <span className="dot" />
+          Bloqueio ativo
+        </span>
+      );
+    case 'liberado':
+      return (
+        <span className="status-badge status-attention">
+          <span className="dot" />
+          Bloqueio liberado
+        </span>
+      );
+    case 'cancelado':
+    default:
+      return (
+        <span className="status-badge status-cancelled">
+          <span className="dot" />
+          Cancelado
+        </span>
+      );
+  }
+};
+
+export const DirectPaymentStatusLabel: React.FC<{ status: DirectPaymentStatus }> = ({
+  status,
+}) => {
+  switch (status) {
+    case 'pagamento_completo':
+      return (
+        <span className="status-badge status-confirmed">
+          <span className="dot" />
+          Pagamento completo
+        </span>
+      );
+    case 'pagamento_parcial':
+      return (
+        <span className="status-badge status-scheduled">
+          <span className="dot" />
+          Pagamento parcial
+        </span>
+      );
+    case 'devolucao_pendente':
+      return (
+        <span className="status-badge status-cancelled">
+          <span className="dot" />
+          Devolução pendente
+        </span>
+      );
+    case 'bloqueio_liberado':
+      return (
+        <span className="status-badge status-neutral">
+          <span className="dot" />
+          Bloqueio liberado
+        </span>
+      );
+    case 'cancelado':
+      return (
+        <span className="status-badge status-neutral">
+          <span className="dot" />
+          Cancelado
+        </span>
+      );
+    case 'nao_pagou':
+    default:
+      return (
+        <span className="status-badge status-attention">
+          <span className="dot" />
+          Não pagou
+        </span>
+      );
+  }
+};
+
+export const SupplierExpenseStatusLabel: React.FC<{ status: SupplierExpenseStatus }> = ({
+  status,
+}) => {
+  switch (status) {
+    case 'pago':
+      return (
+        <span className="status-badge status-confirmed">
+          <span className="dot" />
+          Pago
+        </span>
+      );
+    case 'vencido':
+      return (
+        <span className="status-badge status-cancelled">
+          <span className="dot" />
+          Vencido
+        </span>
+      );
+    case 'parcialmente_pago':
+      return (
+        <span className="status-badge status-scheduled">
+          <span className="dot" />
+          Parcialmente pago
         </span>
       );
     case 'pendente':

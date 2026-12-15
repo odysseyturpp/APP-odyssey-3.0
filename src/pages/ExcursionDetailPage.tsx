@@ -5,10 +5,16 @@ import {
   Bus,
   Calculator,
   Calendar,
+  CheckCircle2,
+  ClipboardCheck,
+  Clock,
   Compass,
   Edit2,
+  ExternalLink,
+  Landmark,
   LayoutDashboard,
   MapPin,
+  Receipt,
   RotateCcw,
   Trash2,
   TrendingUp,
@@ -19,24 +25,34 @@ import {
   defaultExcursionService,
   ExcursionDetailBundle,
 } from '../services/excursionService';
-import { derivePassengerMixFromBookings } from '../domain/pricingEngine';
+import { isSafeHttpUrl } from '../domain/closingEngine';
 import { formatDateBR, formatDurationLabel } from '../domain/dates';
 import { formatBRL } from '../domain/money';
-import { ConfirmDialog, ExcursionStatusLabel, useToast } from '../components/ui/Feedback';
-import { ExcursionCalculatorPanel } from '../components/excursions/ExcursionCalculatorPanel';
-import { ExcursionPassengersPanel } from '../components/excursions/ExcursionPassengersPanel';
-import { ExcursionPaymentsPanel } from '../components/excursions/ExcursionPaymentsPanel';
+import {
+  ConfirmDialog,
+  ExcursionLifecycleBadge,
+  useToast,
+} from '../components/ui/Feedback';
+import { DirectPassengersPanel } from '../components/excursions/DirectPassengersPanel';
+import { ExcursionFinancePanel } from '../components/excursions/ExcursionFinancePanel';
+import { SupplierExpensesPanel } from '../components/excursions/SupplierExpensesPanel';
+import { ExcursionClosingPanel } from '../components/excursions/ExcursionClosingPanel';
 import { ExcursionMapCard } from '../components/excursions/ExcursionMapCard';
 
 interface ExcursionDetailPageProps {
   excursionId: string;
   refreshToken: number;
   onBack: () => void;
-  onEditExcursion: (excursionId: string) => void;
+  onEditExcursion: (excursionId: string, step?: 1 | 2) => void;
   onDataChanged: () => void;
 }
 
-type DetailTab = 'visao_geral' | 'calculadora' | 'passageiros' | 'pagamentos';
+type DetailTab =
+  | 'visao_geral'
+  | 'passageiros_diretos'
+  | 'financeiro'
+  | 'custos_fornecedores'
+  | 'fechamento';
 
 const TRANSPORT_LABELS: Record<string, string> = {
   onibus: 'Ônibus',
@@ -71,6 +87,11 @@ export const ExcursionDetailPage: React.FC<ExcursionDetailPageProps> = ({
     loadDetail();
   }, [loadDetail, refreshToken]);
 
+  const handleRefreshAll = async () => {
+    onDataChanged();
+    await loadDetail();
+  };
+
   if (loading) {
     return (
       <div className="content-band text-sm text-slate-400">
@@ -94,21 +115,20 @@ export const ExcursionDetailPage: React.FC<ExcursionDetailPageProps> = ({
     );
   }
 
-  const { excursion, computedStatus, costs, pricing, occupancy, financial, participantSummaries } =
-    bundle;
+  const {
+    excursion,
+    lifecycleStatus,
+    occupancy,
+    directSummaries,
+    archivedDirectSummaries = [],
+    caravanasTransfers,
+    supplierSummaries,
+    closing,
+  } = bundle;
 
-  const allocatedSeats = occupancy.confirmedSeatsCount + occupancy.pendingSeatsCount;
-  const occupancyPct =
-    occupancy.operationalCapacity > 0
-      ? Math.min(100, Math.round((allocatedSeats / occupancy.operationalCapacity) * 100))
-      : 0;
-  const receivedPct =
-    financial.contractedRevenueCents > 0
-      ? Math.min(
-          100,
-          Math.round((financial.receivedCents / financial.contractedRevenueCents) * 100)
-        )
-      : 0;
+  const safeCaravanasUrl = isSafeHttpUrl(excursion.caravanasUrl)
+    ? excursion.caravanasUrl
+    : '';
 
   const handleCancelExcursion = async (reason?: string) => {
     setCancelDialogOpen(false);
@@ -123,10 +143,9 @@ export const ExcursionDetailPage: React.FC<ExcursionDetailPageProps> = ({
     showToast(
       'warning',
       'Excursão cancelada',
-      'Os registros financeiros e reservas foram preservados.'
+      'Os registros financeiros, passageiros diretos e despesas foram preservados.'
     );
-    onDataChanged();
-    await loadDetail();
+    await handleRefreshAll();
   };
 
   const handleReactivate = async () => {
@@ -136,8 +155,7 @@ export const ExcursionDetailPage: React.FC<ExcursionDetailPageProps> = ({
       return;
     }
     showToast('success', 'Excursão reativada');
-    onDataChanged();
-    await loadDetail();
+    await handleRefreshAll();
   };
 
   const handleDeleteExcursion = async () => {
@@ -158,21 +176,34 @@ export const ExcursionDetailPage: React.FC<ExcursionDetailPageProps> = ({
     icon: React.ComponentType<{ className?: string }>;
   }> = [
     { key: 'visao_geral', label: 'Visão geral', icon: LayoutDashboard },
-    { key: 'calculadora', label: 'Calculadora', icon: Calculator },
     {
-      key: 'passageiros',
-      label: `Passageiros (${participantSummaries.length})`,
+      key: 'passageiros_diretos',
+      label: `Passageiros diretos (${closing.activeDirectPassengersCount})`,
       icon: Users,
     },
-    { key: 'pagamentos', label: 'Pagamentos', icon: Wallet },
+    { key: 'financeiro', label: 'Financeiro', icon: Wallet },
+    {
+      key: 'custos_fornecedores',
+      label: `Custos e fornecedores (${closing.expensesCount})`,
+      icon: Receipt,
+    },
+    { key: 'fechamento', label: 'Fechamento da excursão', icon: ClipboardCheck },
   ];
+
+  const directReceivedPct =
+    closing.directContractedCents > 0
+      ? Math.min(
+          100,
+          Math.round((closing.directReceivedCents / closing.directContractedCents) * 100)
+        )
+      : 0;
 
   return (
     <div className="space-y-6">
       {/* Cabeçalho da Excursão */}
       <section className="content-band space-y-4">
         <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4">
-          <div className="space-y-2 min-w-0">
+          <div className="space-y-2.5 min-w-0">
             <button
               type="button"
               onClick={onBack}
@@ -182,11 +213,33 @@ export const ExcursionDetailPage: React.FC<ExcursionDetailPageProps> = ({
               Voltar para Excursões
             </button>
 
-            <div className="flex flex-wrap items-center gap-3">
+            <div className="flex flex-wrap items-center gap-2.5">
               <h2 className="font-display text-xl md:text-2xl font-bold text-white tracking-tight">
                 {excursion.name}
               </h2>
-              <ExcursionStatusLabel status={computedStatus} />
+              <ExcursionLifecycleBadge status={lifecycleStatus} />
+              {excursion.caravanasRegistered === true ? (
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-emerald-500/15 border border-emerald-400/25 text-emerald-300 text-xs font-medium">
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  Cadastrada na Caravanas
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-amber-500/15 border border-amber-400/25 text-amber-300 text-xs font-medium">
+                  <Clock className="w-3.5 h-3.5" />
+                  Não cadastrada na Caravanas
+                </span>
+              )}
+              {safeCaravanasUrl && (
+                <a
+                  href={safeCaravanasUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-sky-500/15 border border-sky-400/25 text-sky-200 hover:bg-sky-500/25 text-xs font-medium transition-colors"
+                >
+                  Abrir na Caravanas
+                  <ExternalLink className="w-3 h-3" />
+                </a>
+              )}
             </div>
 
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-slate-300">
@@ -210,6 +263,12 @@ export const ExcursionDetailPage: React.FC<ExcursionDetailPageProps> = ({
                   excursion.nightsCount
                 )}
               </span>
+              <span className="inline-flex items-center gap-1.5 font-mono text-sky-300 tabular-nums">
+                Valor cobrado / passageiro:{' '}
+                <strong className="text-white">
+                  {formatBRL(excursion.pricingConfig.currentSalePriceCents)}
+                </strong>
+              </span>
             </div>
 
             {excursion.status === 'cancelada' && excursion.cancellationReason && (
@@ -222,8 +281,17 @@ export const ExcursionDetailPage: React.FC<ExcursionDetailPageProps> = ({
           <div className="flex flex-wrap items-center gap-2 shrink-0">
             <button
               type="button"
-              onClick={() => onEditExcursion(excursion.id)}
-              className="odyssey-btn-outline h-9 px-3.5 text-xs"
+              onClick={() => onEditExcursion(excursion.id, 2)}
+              className="odyssey-btn-outline min-h-10 sm:min-h-9 px-3.5 text-xs"
+            >
+              <Calculator className="w-3.5 h-3.5 text-sky-400" />
+              Calculadora
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onEditExcursion(excursion.id, 1)}
+              className="odyssey-btn-outline min-h-10 sm:min-h-9 px-3.5 text-xs"
             >
               <Edit2 className="w-3.5 h-3.5 text-sky-400" />
               Editar excursão
@@ -233,7 +301,7 @@ export const ExcursionDetailPage: React.FC<ExcursionDetailPageProps> = ({
               <button
                 type="button"
                 onClick={handleReactivate}
-                className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-medium text-sky-200 bg-sky-500/20 border border-sky-400/30 rounded-lg hover:bg-sky-500/30 transition-colors"
+                className="inline-flex items-center gap-1.5 min-h-10 sm:min-h-9 px-3.5 text-xs font-medium text-sky-200 bg-sky-500/20 border border-sky-400/30 rounded-lg hover:bg-sky-500/30 transition-colors"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
                 Reativar
@@ -242,7 +310,7 @@ export const ExcursionDetailPage: React.FC<ExcursionDetailPageProps> = ({
               <button
                 type="button"
                 onClick={() => setCancelDialogOpen(true)}
-                className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-medium text-amber-300 bg-amber-500/15 border border-amber-400/30 rounded-lg hover:bg-amber-500/25 transition-colors"
+                className="inline-flex items-center gap-1.5 min-h-10 sm:min-h-9 px-3.5 text-xs font-medium text-amber-300 bg-amber-500/15 border border-amber-400/30 rounded-lg hover:bg-amber-500/25 transition-colors"
               >
                 <Ban className="w-3.5 h-3.5" />
                 Cancelar
@@ -252,7 +320,7 @@ export const ExcursionDetailPage: React.FC<ExcursionDetailPageProps> = ({
             <button
               type="button"
               onClick={() => setDeleteDialogOpen(true)}
-              className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-medium text-red-300 bg-red-500/10 border border-red-400/25 rounded-lg hover:bg-red-500/20 transition-colors"
+              className="inline-flex items-center gap-1.5 min-h-10 sm:min-h-9 px-3.5 text-xs font-medium text-red-300 bg-red-500/10 border border-red-400/25 rounded-lg hover:bg-red-500/20 transition-colors"
             >
               <Trash2 className="w-3.5 h-3.5" />
               Excluir
@@ -260,10 +328,10 @@ export const ExcursionDetailPage: React.FC<ExcursionDetailPageProps> = ({
           </div>
         </div>
 
-        {/* Barra de Abas integrada ao cabeçalho */}
+        {/* Barra de 5 Abas da Excursão */}
         <div className="border-t border-white/10 pt-3">
           <nav
-            className="view-tabs overflow-x-auto max-w-full"
+            className="view-tabs max-w-full"
             aria-label="Seções da excursão"
           >
             {tabsMeta.map(({ key, label, icon: Icon }) => {
@@ -290,76 +358,71 @@ export const ExcursionDetailPage: React.FC<ExcursionDetailPageProps> = ({
           <div className="metrics metrics-4 mb-0">
             <div className="metric">
               <div className="metric-label">
-                <span>Ocupação e vagas</span>
+                <span>Passageiros diretos</span>
                 <Users />
               </div>
-              <div className="metric-value">
-                {allocatedSeats}{' '}
+              <div className="metric-value tabular-nums">
+                {closing.activeDirectPassengersCount}{' '}
                 <span className="text-sm font-normal text-slate-400">
                   / {occupancy.operationalCapacity}
                 </span>
               </div>
+              <div className="metric-caption">
+                {closing.activeLapChildrenCount} no colo · {closing.paidCompleteCount}{' '}
+                quitado(s) · {closing.paidPartialCount} parcial(is) · {closing.unpaidCount} sem pag.
+              </div>
+            </div>
+
+            <div className="metric">
+              <div className="metric-label">
+                <span>Vendas diretas (cobrado)</span>
+                <Wallet />
+              </div>
+              <div className="metric-value money-value tabular-nums">
+                {formatBRL(closing.directContractedCents)}
+              </div>
               <div className="mt-2">
                 <progress
                   max={100}
-                  value={occupancyPct}
-                  className={occupancyPct >= 90 ? 'progress-confirmed' : ''}
+                  value={directReceivedPct}
+                  className="progress-confirmed"
                 />
               </div>
               <div className="metric-caption">
-                {occupancy.availableSeatsCount} disponíveis · {occupancy.pendingSeatsCount}{' '}
-                pendentes
+                Pago {formatBRL(closing.directReceivedCents)} · Pendente{' '}
+                {formatBRL(closing.directPendingCents)}
               </div>
             </div>
 
             <div className="metric">
               <div className="metric-label">
-                <span>Receita contratada</span>
-                <Wallet />
+                <span>Repasses Caravanas</span>
+                <Landmark />
               </div>
-              <div className="metric-value money-value">
-                {formatBRL(financial.contractedRevenueCents)}
-              </div>
-              <div className="mt-2">
-                <progress max={100} value={receivedPct} className="progress-confirmed" />
+              <div className="metric-value money-value positive tabular-nums">
+                {formatBRL(closing.caravanasNetTotalCents)}
               </div>
               <div className="metric-caption">
-                Recebido: {formatBRL(financial.receivedCents)} ({receivedPct}%)
+                {closing.caravanasTransferCount} repasse(s) · Receita total:{' '}
+                {formatBRL(closing.consolidatedRevenueCents)}
               </div>
             </div>
 
             <div className="metric">
               <div className="metric-label">
-                <span>Saldo pendente</span>
-                <Wallet />
-              </div>
-              <div
-                className={`metric-value money-value ${
-                  financial.pendingCents > 0 ? 'warning-text' : 'positive'
-                }`}
-              >
-                {formatBRL(financial.pendingCents)}
-              </div>
-              <div className="metric-caption">
-                Devoluções pendentes: {formatBRL(financial.pendingRefundsCents)}
-              </div>
-            </div>
-
-            <div className="metric">
-              <div className="metric-label">
-                <span>Resultado econômico</span>
+                <span>Resultado estimado</span>
                 <TrendingUp />
               </div>
               <div
-                className={`metric-value money-value ${
-                  pricing.projectedProfitCents >= 0 ? 'positive' : 'danger-text'
+                className={`metric-value money-value tabular-nums ${
+                  closing.estimatedResultCents >= 0 ? 'positive' : 'danger-text'
                 }`}
               >
-                {formatBRL(pricing.projectedProfitCents)}
+                {formatBRL(closing.estimatedResultCents)}
               </div>
               <div className="metric-caption">
-                Custos: {formatBRL(pricing.totalCostsCents)} · Margem:{' '}
-                {pricing.marginPercent.toFixed(1)}%
+                Custos: {formatBRL(closing.expensesContractedCents)} · Caixa:{' '}
+                {formatBRL(closing.cashBalanceCents)}
               </div>
             </div>
           </div>
@@ -369,10 +432,10 @@ export const ExcursionDetailPage: React.FC<ExcursionDetailPageProps> = ({
             <section className="content-band space-y-5">
               <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-3">
                 <h3 className="font-display text-base font-semibold text-white">
-                  Informações operacionais
+                  Informações operacionais e Caravanas
                 </h3>
                 <span className="font-mono text-xs text-sky-300 tabular-nums">
-                  Tarifa adulto: {formatBRL(excursion.pricingConfig.currentSalePriceCents)}
+                  {formatBRL(excursion.pricingConfig.currentSalePriceCents)} / pax
                 </span>
               </div>
 
@@ -397,16 +460,13 @@ export const ExcursionDetailPage: React.FC<ExcursionDetailPageProps> = ({
                   <dt className="text-slate-400">Capacidade do veículo</dt>
                   <dd className="font-mono font-semibold text-white mt-0.5 tabular-nums">
                     {excursion.transport.totalCapacity} lugares ({occupancy.blockedSeatsCount}{' '}
-                    bloqueados)
+                    bloqueio(s) equipe)
                   </dd>
                 </div>
                 <div className="p-3 rounded-xl bg-white/[0.03] border border-white/10">
-                  <dt className="text-slate-400">Meta mínima / Equilíbrio</dt>
-                  <dd className="font-mono font-semibold text-white mt-0.5 tabular-nums">
-                    {excursion.pricingConfig.minTargetPassengers} pag. ·{' '}
-                    {pricing.breakEvenPassengers === null
-                      ? 'Inviável'
-                      : `${pricing.breakEvenPassengers} p/ equilibrar`}
+                  <dt className="text-slate-400">Local de saída</dt>
+                  <dd className="font-semibold text-white mt-0.5">
+                    {excursion.originCity || 'Não informado'}
                   </dd>
                 </div>
               </dl>
@@ -428,7 +488,9 @@ export const ExcursionDetailPage: React.FC<ExcursionDetailPageProps> = ({
                     {excursion.lodging.passengerLodging && (
                       <p className="text-slate-200">
                         <span className="text-slate-400">Hospedagem passageiros: </span>
-                        <span className="font-medium">{excursion.lodging.passengerLodging}</span>
+                        <span className="font-medium">
+                          {excursion.lodging.passengerLodging}
+                        </span>
                       </p>
                     )}
                     {excursion.lodging.teamLodging && (
@@ -447,31 +509,39 @@ export const ExcursionDetailPage: React.FC<ExcursionDetailPageProps> = ({
                 </div>
               )}
 
-              {/* Atalhos diretos para painéis operacionais */}
+              {/* Atalhos diretos para as demais abas */}
               <div className="pt-3 border-t border-white/10 flex flex-wrap gap-2">
                 <button
                   type="button"
-                  onClick={() => setTab('passageiros')}
+                  onClick={() => setTab('passageiros_diretos')}
                   className="odyssey-btn-primary h-8 px-3 text-xs"
                 >
                   <Users className="w-3.5 h-3.5" />
-                  Gerenciar passageiros
+                  Passageiros diretos
                 </button>
                 <button
                   type="button"
-                  onClick={() => setTab('calculadora')}
+                  onClick={() => setTab('financeiro')}
                   className="odyssey-btn-outline h-8 px-3 text-xs"
                 >
-                  <Calculator className="w-3.5 h-3.5 text-sky-400" />
-                  Abrir calculadora
+                  <Landmark className="w-3.5 h-3.5 text-emerald-400" />
+                  Repasses Caravanas
                 </button>
                 <button
                   type="button"
-                  onClick={() => setTab('pagamentos')}
+                  onClick={() => setTab('custos_fornecedores')}
                   className="odyssey-btn-outline h-8 px-3 text-xs"
                 >
-                  <Wallet className="w-3.5 h-3.5 text-emerald-400" />
-                  Lançar pagamento
+                  <Receipt className="w-3.5 h-3.5 text-amber-400" />
+                  Custos e fornecedores
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTab('fechamento')}
+                  className="odyssey-btn-outline h-8 px-3 text-xs"
+                >
+                  <ClipboardCheck className="w-3.5 h-3.5 text-sky-400" />
+                  Fechamento
                 </button>
               </div>
             </section>
@@ -564,59 +634,51 @@ export const ExcursionDetailPage: React.FC<ExcursionDetailPageProps> = ({
         </div>
       )}
 
-      {/* Aba 2: Calculadora */}
-      {tab === 'calculadora' && (
-        <ExcursionCalculatorPanel
+      {/* Aba 2: Passageiros diretos */}
+      {tab === 'passageiros_diretos' && (
+        <DirectPassengersPanel
           excursion={excursion}
-          costs={costs}
-          realMix={derivePassengerMixFromBookings(
-            participantSummaries.map((s) => s.reservation),
-            participantSummaries.map((s) => s.participant)
-          )}
-          onUpdatePricingConfig={async (pricingConfig) => {
-            await defaultExcursionService.saveExcursion(
-              { ...excursion, pricingConfig },
-              { allowDraft: excursion.status === 'rascunho' }
-            );
-            onDataChanged();
-            await loadDetail();
-          }}
-          onCostsChanged={async () => {
-            onDataChanged();
-            await loadDetail();
-          }}
+          summaries={directSummaries}
+          archivedSummaries={archivedDirectSummaries}
+          closing={closing}
+          onRefresh={handleRefreshAll}
         />
       )}
 
-      {/* Aba 3: Passageiros */}
-      {tab === 'passageiros' && (
-        <ExcursionPassengersPanel
+      {/* Aba 3: Financeiro (Repasses Caravanas + Entradas) */}
+      {tab === 'financeiro' && (
+        <ExcursionFinancePanel
           excursion={excursion}
-          occupancy={occupancy}
-          summaries={participantSummaries}
-          onRefresh={async () => {
-            onDataChanged();
-            await loadDetail();
-          }}
+          transfers={caravanasTransfers}
+          closing={closing}
+          onRefresh={handleRefreshAll}
         />
       )}
 
-      {/* Aba 4: Pagamentos */}
-      {tab === 'pagamentos' && (
-        <ExcursionPaymentsPanel
-          financial={financial}
-          summaries={participantSummaries}
-          onRefresh={async () => {
-            onDataChanged();
-            await loadDetail();
-          }}
+      {/* Aba 4: Custos e fornecedores */}
+      {tab === 'custos_fornecedores' && (
+        <SupplierExpensesPanel
+          excursion={excursion}
+          summaries={supplierSummaries}
+          closing={closing}
+          onRefresh={handleRefreshAll}
+        />
+      )}
+
+      {/* Aba 5: Fechamento da excursão */}
+      {tab === 'fechamento' && (
+        <ExcursionClosingPanel
+          excursion={excursion}
+          lifecycleStatus={lifecycleStatus}
+          closing={closing}
+          onRefresh={handleRefreshAll}
         />
       )}
 
       <ConfirmDialog
         open={cancelDialogOpen}
         title="Cancelar esta excursão?"
-        description="A excursão será marcada como cancelada e sairá da lista de viagens ativas, preservando todas as reservas, custos e pagamentos para auditoria."
+        description="A excursão será marcada como cancelada e preservará todos os passageiros diretos, repasses da Caravanas, despesas e pagamentos para auditoria."
         confirmLabel="Confirmar cancelamento"
         variant="warning"
         reasonFieldLabel="Motivo do cancelamento"
@@ -628,7 +690,7 @@ export const ExcursionDetailPage: React.FC<ExcursionDetailPageProps> = ({
       <ConfirmDialog
         open={deleteDialogOpen}
         title="Excluir excursão permanentemente?"
-        description="Esta ação só é permitida se a excursão não possuir reservas, pagamentos ou custos incorridos/pagos."
+        description="Esta ação só é permitida se a excursão não possuir passageiros diretos, repasses da Caravanas, reservas ou despesas cadastradas."
         confirmLabel="Excluir excursão"
         variant="danger"
         onConfirm={handleDeleteExcursion}

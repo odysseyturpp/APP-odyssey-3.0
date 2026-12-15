@@ -16,7 +16,7 @@ import {
 import { DashboardSnapshot, defaultExcursionService } from '../services/excursionService';
 import { formatBRL } from '../domain/money';
 import { formatDateBR } from '../domain/dates';
-import { ExcursionStatusLabel } from '../components/ui/Feedback';
+import { ExcursionLifecycleBadge } from '../components/ui/Feedback';
 import { ExcursionCalendar } from '../components/calendar/ExcursionCalendar';
 
 interface DashboardPageProps {
@@ -106,9 +106,14 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     let totalCap = 0;
     let totalAllocated = 0;
     for (const item of snapshot.upcomingExcursions) {
-      totalCap += item.occupancy.operationalCapacity;
-      totalAllocated +=
-        item.occupancy.confirmedSeatsCount + item.occupancy.pendingSeatsCount;
+      const cap = item.occupancy.operationalCapacity;
+      totalCap += cap;
+      totalAllocated += Math.min(
+        cap,
+        item.occupancy.confirmedSeatsCount +
+          item.occupancy.pendingSeatsCount +
+          item.closing.activeDirectPassengersCount
+      );
     }
     const occupancyRate =
       totalCap > 0 ? Math.min(100, Math.round((totalAllocated / totalCap) * 100)) : 0;
@@ -174,9 +179,13 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
         snapshot.upcomingExcursions.slice(0, 4).map((item) => {
           const ex = item.excursion;
           const { day, month } = parseDayMonth(ex.departureDate);
-          const allocated =
-            item.occupancy.confirmedSeatsCount + item.occupancy.pendingSeatsCount;
           const cap = item.occupancy.operationalCapacity;
+          const allocated = Math.min(
+            cap,
+            item.occupancy.confirmedSeatsCount +
+              item.occupancy.pendingSeatsCount +
+              item.closing.activeDirectPassengersCount
+          );
           const destinationLabel =
             ex.primaryDestination?.displayName || 'Destino a definir';
 
@@ -206,7 +215,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     {allocated}/{cap} vagas
                   </span>
                 </div>
-                <ExcursionStatusLabel status={item.computedStatus} />
+                <ExcursionLifecycleBadge status={item.lifecycleStatus} />
               </div>
             </div>
           );
@@ -443,13 +452,22 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   {snapshot.upcomingExcursions.slice(0, 6).map((item) => {
                     const ex = item.excursion;
                     const cap = item.occupancy.operationalCapacity;
-                    const allocated =
+                    const allocated = Math.min(
+                      cap,
                       item.occupancy.confirmedSeatsCount +
-                      item.occupancy.pendingSeatsCount;
+                        item.occupancy.pendingSeatsCount +
+                        item.closing.activeDirectPassengersCount
+                    );
+                    const available = Math.max(0, cap - allocated);
                     const occPct =
                       cap > 0 ? Math.min(100, Math.round((allocated / cap) * 100)) : 0;
                     const destinationLabel =
                       ex.primaryDestination?.displayName || 'Destino a definir';
+                    const totalContracted =
+                      item.financial.contractedRevenueCents +
+                      item.closing.consolidatedRevenueCents;
+                    const totalReceived =
+                      item.financial.receivedCents + item.closing.cashReceivedCents;
 
                     return (
                       <tr
@@ -483,19 +501,19 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                             <strong>{occPct}%</strong>
                           </div>
                           <span className="text-[10.5px] text-slate-400">
-                            {allocated}/{cap} · {item.occupancy.availableSeatsCount} livres
+                            {allocated}/{cap} · {available} livres
                           </span>
                         </td>
                         <td>
                           <span className="block font-medium text-white">
-                            {formatBRL(item.financial.contractedRevenueCents)}
+                            {formatBRL(totalContracted)}
                           </span>
                           <span className="text-[10.5px] text-emerald-400">
-                            Rec. {formatBRL(item.financial.receivedCents)}
+                            Rec. {formatBRL(totalReceived)}
                           </span>
                         </td>
                         <td>
-                          <ExcursionStatusLabel status={item.computedStatus} />
+                          <ExcursionLifecycleBadge status={item.lifecycleStatus} />
                         </td>
                       </tr>
                     );
@@ -507,11 +525,19 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                 {snapshot.upcomingExcursions.slice(0, 6).map((item) => {
                   const ex = item.excursion;
                   const cap = item.occupancy.operationalCapacity;
-                  const allocated =
+                  const allocated = Math.min(
+                    cap,
                     item.occupancy.confirmedSeatsCount +
-                    item.occupancy.pendingSeatsCount;
+                      item.occupancy.pendingSeatsCount +
+                      item.closing.activeDirectPassengersCount
+                  );
                   const occPct =
                     cap > 0 ? Math.min(100, Math.round((allocated / cap) * 100)) : 0;
+                  const totalContracted =
+                    item.financial.contractedRevenueCents +
+                    item.closing.consolidatedRevenueCents;
+                  const totalReceived =
+                    item.financial.receivedCents + item.closing.cashReceivedCents;
 
                   return (
                     <button
@@ -529,7 +555,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                             Saída {formatDateBR(ex.departureDate)} · {ex.departureTime}
                           </span>
                         </div>
-                        <ExcursionStatusLabel status={item.computedStatus} />
+                        <ExcursionLifecycleBadge status={item.lifecycleStatus} />
                       </div>
                       <div className="occupancy-cell">
                         <progress max={100} value={occPct} />
@@ -540,8 +566,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                           {allocated}/{cap} assentos
                         </span>
                         <span className="font-mono text-emerald-400">
-                          {formatBRL(item.financial.receivedCents)} /{' '}
-                          {formatBRL(item.financial.contractedRevenueCents)}
+                          {formatBRL(totalReceived)} / {formatBRL(totalContracted)}
                         </span>
                       </div>
                     </button>

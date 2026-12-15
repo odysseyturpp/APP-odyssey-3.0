@@ -35,6 +35,7 @@ export default function App() {
   const [wizardPrefilledDate, setWizardPrefilledDate] = useState<string | undefined>(
     undefined
   );
+  const [wizardInitialStep, setWizardInitialStep] = useState<1 | 2>(1);
 
   useEffect(() => {
     const handleQuota = () => {
@@ -110,12 +111,14 @@ export default function App() {
   const openNewExcursion = (prefilledDate?: string) => {
     setWizardEditingId(null);
     setWizardPrefilledDate(prefilledDate);
+    setWizardInitialStep(1);
     setWizardOpen(true);
   };
 
-  const openEditExcursion = (excursionId: string) => {
+  const openEditExcursion = (excursionId: string, step: 1 | 2 = 1) => {
     setWizardEditingId(excursionId);
     setWizardPrefilledDate(undefined);
+    setWizardInitialStep(step);
     setWizardOpen(true);
   };
 
@@ -355,6 +358,7 @@ export default function App() {
               open={wizardOpen}
               editingExcursionId={wizardEditingId}
               prefilledDate={wizardPrefilledDate}
+              initialStep={wizardInitialStep}
               onClose={() => setWizardOpen(false)}
               onCompleted={(excursionId) => {
                 setWizardOpen(false);

@@ -1,7 +1,8 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Calculator,
+  Check,
   ChevronDown,
   ChevronUp,
   Edit2,
@@ -22,7 +23,9 @@ import { calculateExcursionDays } from '../../domain/dates';
 import {
   calculateDriverCostCents,
   calculateStaffCostCents,
+  EvaluatedCostLine,
   evaluateExcursionPricing,
+  PricingEngineResult,
 } from '../../domain/pricingEngine';
 import { formatBRL } from '../../domain/money';
 import { MoneyInput } from '../ui/MoneyInput';
@@ -34,6 +37,7 @@ interface ExcursionCalculatorPanelProps {
   costs: CostItem[];
   realMix: PassengerCategoryMix;
   onUpdatePricingConfig: (config: PricingConfig) => Promise<void>;
+  onConfigDraftSync?: (config: PricingConfig) => void;
   onCostsChanged: () => Promise<void>;
 }
 
@@ -109,11 +113,102 @@ const COST_STATUS_LABELS: Record<CostStatus, string> = {
   pago: 'Pago',
 };
 
+function buildDefaultSimMix(
+  excursion: Excursion,
+  realMix: PassengerCategoryMix
+): PassengerCategoryMix {
+  if (excursion.pricingConfig.simulatedMix) {
+    return {
+      ...excursion.pricingConfig.simulatedMix,
+      babiesWithSeat: excursion.pricingConfig.simulatedMix.babiesWithSeat ?? 0,
+    };
+  }
+  return {
+    payingAdults: Math.max(
+      realMix.payingAdults,
+      excursion.pricingConfig.minTargetPassengers || 20
+    ),
+    payingChildren: realMix.payingChildren,
+    babies: realMix.babies,
+    babiesWithSeat: realMix.babiesWithSeat ?? 0,
+    freePassengers: realMix.freePassengers,
+    complimentary: realMix.complimentary,
+  };
+}
+
+function formatCostCalculationDetail(
+  line: EvaluatedCostLine,
+  evaluation: PricingEngineResult,
+  mix: PassengerCategoryMix
+): string {
+  const { item } = line;
+  if (line.ignoredDueToFuelInclusion) {
+    return 'Incluso no fretamento';
+  }
+  if (item.unitType === 'percentual_venda') {
+    return `${item.percentageRate ?? 0}% s/ venda`;
+  }
+  if (
+    item.unitType === 'por_motorista' ||
+    (item.category === 'motoristas' && item.driverDetails)
+  ) {
+    const d = item.driverDetails;
+    if (!d) return `${item.quantity} × ${formatBRL(item.unitValueCents)}`;
+    const extras =
+      d.overtimeCents + d.mealsCents + d.lodgingCents + d.travelCents + d.extrasCents;
+    const baseText =
+      d.chargeBasis === 'fixo_viagem'
+        ? `${d.driverCount} mot. × ${formatBRL(d.dailyRateCents)} (viagem)`
+        : `${d.driverCount} mot. × ${d.days}d × ${formatBRL(d.dailyRateCents)}`;
+    return extras > 0 ? `${baseText} + ${formatBRL(extras)}` : baseText;
+  }
+  if (
+    item.unitType === 'por_funcionario' ||
+    (item.category === 'equipe' && item.staffDetails)
+  ) {
+    const s = item.staffDetails;
+    if (!s) return `${item.quantity} × ${formatBRL(item.unitValueCents)}`;
+    const extras = s.mealsCents + s.lodgingCents + s.transportCents + s.extrasCents;
+    const baseText =
+      s.chargeBasis === 'fixo_viagem'
+        ? `${s.staffCount} func. × ${formatBRL(s.dailyRateCents)} (viagem)`
+        : `${s.staffCount} func. × ${s.days}d × ${formatBRL(s.dailyRateCents)}`;
+    return extras > 0 ? `${baseText} + ${formatBRL(extras)}` : baseText;
+  }
+  if (item.unitType === 'por_diaria') {
+    return `${item.quantity} × ${formatBRL(item.unitValueCents)} × ${evaluation.daysCount} diária(s)`;
+  }
+  if (item.unitType === 'por_noite') {
+    return evaluation.nightsCount <= 0
+      ? '0 noite(s) (bate-volta)'
+      : `${item.quantity} × ${formatBRL(item.unitValueCents)} × ${evaluation.nightsCount} noite(s)`;
+  }
+  if (item.unitType === 'variavel_passageiro') {
+    const paying = Math.max(0, mix.payingAdults) + Math.max(0, mix.payingChildren);
+    const nonPayingSeated =
+      Math.max(0, mix.freePassengers) +
+      Math.max(0, mix.complimentary) +
+      Math.max(0, mix.babiesWithSeat ?? 0);
+    let pax = paying + (item.appliesToComplimentary ? nonPayingSeated : 0);
+    if (item.ticketDetails) {
+      if (item.ticketDetails.targetCategory === 'adulto') pax = Math.max(0, mix.payingAdults);
+      else if (item.ticketDetails.targetCategory === 'crianca')
+        pax = Math.max(0, mix.payingChildren);
+      else if (item.ticketDetails.targetCategory === 'cortesia')
+        pax = Math.max(0, mix.complimentary) + Math.max(0, mix.freePassengers);
+      else pax = item.appliesToComplimentary === false ? paying : paying + nonPayingSeated;
+    }
+    return `${item.quantity} × ${formatBRL(item.unitValueCents)} × ${pax} pax`;
+  }
+  return `${item.quantity} × ${formatBRL(item.unitValueCents)}`;
+}
+
 export const ExcursionCalculatorPanel: React.FC<ExcursionCalculatorPanelProps> = ({
   excursion,
   costs,
   realMix,
   onUpdatePricingConfig,
+  onConfigDraftSync,
   onCostsChanged,
 }) => {
   const { showToast } = useToast();
@@ -128,23 +223,8 @@ export const ExcursionCalculatorPanel: React.FC<ExcursionCalculatorPanelProps> =
     excursion.returnDate
   );
 
-  const [simMix, setSimMix] = useState<PassengerCategoryMix>(
-    excursion.pricingConfig.simulatedMix
-      ? {
-          ...excursion.pricingConfig.simulatedMix,
-          babiesWithSeat: excursion.pricingConfig.simulatedMix.babiesWithSeat ?? 0,
-        }
-      : {
-          payingAdults: Math.max(
-            realMix.payingAdults,
-            excursion.pricingConfig.minTargetPassengers || 20
-          ),
-          payingChildren: realMix.payingChildren,
-          babies: realMix.babies,
-          babiesWithSeat: realMix.babiesWithSeat ?? 0,
-          freePassengers: realMix.freePassengers,
-          complimentary: realMix.complimentary,
-        }
+  const [simMix, setSimMix] = useState<PassengerCategoryMix>(() =>
+    buildDefaultSimMix(excursion, realMix)
   );
 
   const [customOccupancy, setCustomOccupancy] = useState<number>(
@@ -152,6 +232,60 @@ export const ExcursionCalculatorPanel: React.FC<ExcursionCalculatorPanelProps> =
   );
 
   const [showFormulas, setShowFormulas] = useState(false);
+
+  // Refs para persistência com debounce sem atrasar digitação
+  const persistTimerRef = useRef<number | null>(null);
+  const pendingPayloadRef = useRef<PricingConfig | null>(null);
+  const onUpdatePricingConfigRef = useRef(onUpdatePricingConfig);
+  onUpdatePricingConfigRef.current = onUpdatePricingConfig;
+
+  const flushPendingConfig = async () => {
+    if (persistTimerRef.current !== null) {
+      window.clearTimeout(persistTimerRef.current);
+      persistTimerRef.current = null;
+    }
+    const payload = pendingPayloadRef.current;
+    if (!payload) return;
+    pendingPayloadRef.current = null;
+    setSavingConfig(true);
+    try {
+      await onUpdatePricingConfigRef.current(payload);
+    } finally {
+      setSavingConfig(false);
+    }
+  };
+
+  // Sincroniza quando outra excursão é aberta no wizard
+  const loadedExcursionIdRef = useRef(excursion.id);
+  useEffect(() => {
+    if (loadedExcursionIdRef.current !== excursion.id) {
+      void flushPendingConfig();
+      loadedExcursionIdRef.current = excursion.id;
+      setConfig(excursion.pricingConfig);
+      setUseSimulatedMix(Boolean(excursion.pricingConfig.simulatedMix));
+      setSimMix(buildDefaultSimMix(excursion, realMix));
+      setCustomOccupancy(Math.max(1, Math.round(excursion.transport.totalCapacity * 0.6)));
+    }
+  }, [
+    excursion.id,
+    excursion.pricingConfig,
+    excursion.transport.totalCapacity,
+    realMix,
+  ]);
+
+  useEffect(() => {
+    return () => {
+      if (persistTimerRef.current !== null) {
+        window.clearTimeout(persistTimerRef.current);
+        persistTimerRef.current = null;
+      }
+      if (pendingPayloadRef.current) {
+        const pending = pendingPayloadRef.current;
+        pendingPayloadRef.current = null;
+        void onUpdatePricingConfigRef.current(pending);
+      }
+    };
+  }, []);
 
   // Estado do formulario de custo
   const [costFormOpen, setCostFormOpen] = useState(false);
@@ -222,19 +356,31 @@ export const ExcursionCalculatorPanel: React.FC<ExcursionCalculatorPanelProps> =
     customOccupancy,
   ]);
 
-  const handlePersistConfig = async (
+  const handlePersistConfig = (
     nextConfig: PricingConfig,
     nextUseSim = useSimulatedMix,
-    nextSimMix = simMix
+    nextSimMix = simMix,
+    immediate = false
   ) => {
     const payload: PricingConfig = {
       ...nextConfig,
       simulatedMix: nextUseSim ? nextSimMix : null,
     };
     setConfig(payload);
-    setSavingConfig(true);
-    await onUpdatePricingConfig(payload);
-    setSavingConfig(false);
+    onConfigDraftSync?.(payload);
+    pendingPayloadRef.current = payload;
+
+    if (immediate) {
+      void flushPendingConfig();
+      return;
+    }
+
+    if (persistTimerRef.current !== null) {
+      window.clearTimeout(persistTimerRef.current);
+    }
+    persistTimerRef.current = window.setTimeout(() => {
+      void flushPendingConfig();
+    }, 300);
   };
 
   const resetCostForm = (targetCat: CostCategory = 'transporte') => {
@@ -447,20 +593,48 @@ export const ExcursionCalculatorPanel: React.FC<ExcursionCalculatorPanelProps> =
         </div>
 
         <div className="metric">
-          <div className="metric-label">Preço sugerido / Atual</div>
-          <div className="metric-value money-value text-sky-300! flex items-baseline gap-1.5 tabular-nums">
-            <span>{formatBRL(evaluation.suggestedPriceCents)}</span>
-            <span className="text-xs text-slate-400 font-mono font-normal tabular-nums">
-              / {formatBRL(evaluation.currentSalePriceCents)}
-            </span>
+          <div className="metric-label">
+            <span>Preço sugerido</span>
+            {evaluation.suggestedPriceCents > 0 &&
+              evaluation.suggestedPriceCents !== evaluation.currentSalePriceCents && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const nextChild =
+                      config.childSalePriceCents > 0
+                        ? evaluation.suggestedChildPriceCents
+                        : config.childSalePriceCents;
+                    handlePersistConfig(
+                      {
+                        ...config,
+                        currentSalePriceCents: evaluation.suggestedPriceCents,
+                        childSalePriceCents: nextChild,
+                      },
+                      useSimulatedMix,
+                      simMix,
+                      true
+                    );
+                    showToast(
+                      'success',
+                      'Preço sugerido aplicado',
+                      `Valor de venda atualizado para ${formatBRL(evaluation.suggestedPriceCents)}.`
+                    );
+                  }}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-sky-500/20 border border-sky-400/35 text-[10px] font-semibold text-sky-200 hover:bg-sky-500/30 transition-colors"
+                >
+                  <Check className="w-3 h-3" />
+                  Aplicar
+                </button>
+              )}
+          </div>
+          <div className="metric-value money-value text-sky-300! tabular-nums">
+            {formatBRL(evaluation.suggestedPriceCents)}
           </div>
           <div className="metric-caption tabular-nums">
-            {config.childSalePriceCents > 0 || activeMix.payingChildren > 0
-              ? `Criança: ${formatBRL(evaluation.suggestedChildPriceCents)} / ${formatBRL(
-                  evaluation.effectiveChildPriceCents
-                )} · `
-              : ''}
-            Custo/pagante: {formatBRL(evaluation.costPerPayingPassengerCents)}
+            Cobrado: <strong className="text-slate-200">{formatBRL(evaluation.currentSalePriceCents)}</strong>
+            {(config.childSalePriceCents > 0 || activeMix.payingChildren > 0) &&
+              ` · Criança: ${formatBRL(evaluation.suggestedChildPriceCents)}`}
+            {' · '}Custo/pag.: {formatBRL(evaluation.costPerPayingPassengerCents)}
           </div>
         </div>
 
@@ -710,13 +884,13 @@ export const ExcursionCalculatorPanel: React.FC<ExcursionCalculatorPanelProps> =
                 Gratuitos e cortesias consomem assento e custos aplicáveis, sem gerar receita.
               </p>
             </div>
-            <div className="view-tabs" role="group" aria-label="Origem da base">
+            <div className="view-tabs view-tabs-equal" role="group" aria-label="Origem da base">
               <button
                 type="button"
                 aria-pressed={!useSimulatedMix}
                 onClick={() => {
                   setUseSimulatedMix(false);
-                  handlePersistConfig(config, false, simMix);
+                  handlePersistConfig(config, false, simMix, true);
                 }}
               >
                 Reservas reais
@@ -726,7 +900,7 @@ export const ExcursionCalculatorPanel: React.FC<ExcursionCalculatorPanelProps> =
                 aria-pressed={useSimulatedMix}
                 onClick={() => {
                   setUseSimulatedMix(true);
-                  handlePersistConfig(config, true, simMix);
+                  handlePersistConfig(config, true, simMix, true);
                 }}
               >
                 Simular mix
@@ -1334,17 +1508,17 @@ export const ExcursionCalculatorPanel: React.FC<ExcursionCalculatorPanelProps> =
               </div>
             )}
 
-            <div className="flex justify-end gap-2 pt-1">
+            <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-1">
               <button
                 type="button"
                 onClick={() => setCostFormOpen(false)}
-                className="odyssey-btn-outline px-4 py-2 text-xs"
+                className="odyssey-btn-outline w-full sm:w-auto px-4 py-2 text-xs"
               >
                 Cancelar
               </button>
               <button
                 type="submit"
-                className="odyssey-btn-primary px-4 py-2 text-xs"
+                className="odyssey-btn-primary w-full sm:w-auto px-4 py-2 text-xs"
               >
                 {editingCostId ? 'Salvar alterações' : 'Incluir custo'}
               </button>
@@ -1361,69 +1535,128 @@ export const ExcursionCalculatorPanel: React.FC<ExcursionCalculatorPanelProps> =
             </p>
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="occupancy-table">
-              <thead>
-                <tr>
-                  <th>Categoria / Descrição</th>
-                  <th>Tipo</th>
-                  <th className="text-right!">Qtd × Unitário</th>
-                  <th className="pl-4!">Situação</th>
-                  <th className="text-right!">Total calculado</th>
-                  <th className="text-right! pr-0!">Ações</th>
-                </tr>
-              </thead>
-              <tbody>
-                {evaluation.evaluatedItems.map((line) => (
-                  <tr
-                    key={line.item.id}
-                    className={line.ignoredDueToFuelInclusion ? 'opacity-55' : ''}
-                  >
-                    <td>
-                      <p className="font-medium text-white">{line.item.description}</p>
-                      <small>
-                        {CATEGORY_LABELS[line.item.category]} · {line.item.subcategory}
-                        {line.ignoredDueToFuelInclusion &&
-                          ' · Desconsiderado (combustível incluso no fretamento)'}
-                      </small>
-                    </td>
-                    <td className="text-xs text-slate-300">
-                      {UNIT_TYPE_LABELS[line.item.unitType]}
-                    </td>
-                    <td className="text-right font-mono text-xs tabular-nums text-slate-300">
-                      {line.item.unitType === 'percentual_venda'
-                        ? `${line.item.percentageRate ?? 0}%`
-                        : `${line.item.quantity} × ${formatBRL(line.item.unitValueCents)}`}
-                    </td>
-                    <td className="pl-4! text-xs font-medium text-slate-200">
-                      {COST_STATUS_LABELS[line.item.status]}
-                    </td>
-                    <td className="text-right font-mono font-semibold tabular-nums text-white">
-                      {formatBRL(line.computedTotalCents)}
-                    </td>
-                    <td className="text-right whitespace-nowrap pr-0!">
-                      <button
-                        type="button"
-                        onClick={() => openEditCost(line.item)}
-                        className="p-1.5 text-slate-400 hover:text-sky-300 rounded transition-colors"
-                        title="Editar custo"
-                      >
-                        <Edit2 className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setCostToDelete(line.item)}
-                        className="p-1.5 text-slate-400 hover:text-red-400 rounded transition-colors"
-                        title="Excluir custo"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </td>
+          <>
+            <div className="overflow-x-auto">
+              <table className="occupancy-table">
+                <thead>
+                  <tr>
+                    <th>Categoria / Descrição</th>
+                    <th>Tipo</th>
+                    <th className="text-right!">Memória de cálculo</th>
+                    <th className="pl-4!">Situação</th>
+                    <th className="text-right!">Total calculado</th>
+                    <th className="text-right! pr-0!">Ações</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody>
+                  {evaluation.evaluatedItems.map((line) => (
+                    <tr
+                      key={line.item.id}
+                      className={line.ignoredDueToFuelInclusion ? 'opacity-55' : ''}
+                    >
+                      <td>
+                        <p className="font-medium text-white">{line.item.description}</p>
+                        <small>
+                          {CATEGORY_LABELS[line.item.category]} · {line.item.subcategory}
+                          {line.ignoredDueToFuelInclusion &&
+                            ' · Desconsiderado (combustível incluso no fretamento)'}
+                        </small>
+                      </td>
+                      <td className="text-xs text-slate-300">
+                        {UNIT_TYPE_LABELS[line.item.unitType]}
+                      </td>
+                      <td className="text-right font-mono text-xs tabular-nums text-slate-300">
+                        {formatCostCalculationDetail(line, evaluation, activeMix)}
+                      </td>
+                      <td className="pl-4! text-xs font-medium text-slate-200">
+                        {COST_STATUS_LABELS[line.item.status]}
+                      </td>
+                      <td className="text-right font-mono font-semibold tabular-nums text-white">
+                        {formatBRL(line.computedTotalCents)}
+                      </td>
+                      <td className="text-right whitespace-nowrap pr-0!">
+                        <button
+                          type="button"
+                          onClick={() => openEditCost(line.item)}
+                          className="p-1.5 text-slate-400 hover:text-sky-300 rounded transition-colors"
+                          title="Editar custo"
+                        >
+                          <Edit2 className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setCostToDelete(line.item)}
+                          className="p-1.5 text-slate-400 hover:text-red-400 rounded transition-colors"
+                          title="Excluir custo"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="occupancy-mobile-list">
+              {evaluation.evaluatedItems.map((line) => (
+                <div
+                  key={line.item.id}
+                  className={`occupancy-mobile-card ${
+                    line.ignoredDueToFuelInclusion ? 'opacity-60' : ''
+                  }`}
+                >
+                  <div className="occupancy-mobile-head">
+                    <div className="min-w-0">
+                      <span className="block truncate font-semibold text-white">
+                        {line.item.description}
+                      </span>
+                      <small className="block text-[11px] text-slate-400 mt-0.5">
+                        {CATEGORY_LABELS[line.item.category]} · {line.item.subcategory}
+                      </small>
+                    </div>
+                    <strong className="shrink-0 font-mono text-sm tabular-nums text-white">
+                      {formatBRL(line.computedTotalCents)}
+                    </strong>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-300 pt-1">
+                    <span>
+                      {UNIT_TYPE_LABELS[line.item.unitType]} · {COST_STATUS_LABELS[line.item.status]}
+                    </span>
+                    <span className="font-mono text-[11px] text-sky-200 tabular-nums">
+                      {formatCostCalculationDetail(line, evaluation, activeMix)}
+                    </span>
+                  </div>
+
+                  {line.ignoredDueToFuelInclusion && (
+                    <p className="text-[11px] text-amber-300">
+                      Desconsiderado (combustível incluso no fretamento)
+                    </p>
+                  )}
+
+                  <div className="flex items-center gap-2 pt-2 border-t border-white/10">
+                    <button
+                      type="button"
+                      onClick={() => openEditCost(line.item)}
+                      className="odyssey-btn-outline flex-1 min-h-10 px-3 text-xs"
+                    >
+                      <Edit2 className="w-3.5 h-3.5 text-sky-400" />
+                      Editar
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCostToDelete(line.item)}
+                      className="inline-flex items-center justify-center gap-1.5 min-h-10 px-3 rounded-lg bg-red-500/15 border border-red-400/25 text-xs font-medium text-red-300 hover:bg-red-500/25 transition-colors"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      Excluir
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </>
         )}
       </section>
 
@@ -1436,7 +1669,7 @@ export const ExcursionCalculatorPanel: React.FC<ExcursionCalculatorPanelProps> =
               Considera custos fixos, variáveis por passageiro, taxas de venda e capacidade real ({evaluation.operationalCapacity} assentos)
             </p>
           </div>
-          <div className="flex items-center gap-2 text-xs">
+          <div className="flex items-center gap-2 text-xs w-full sm:w-auto justify-between sm:justify-end">
             <label className="text-slate-300 font-medium whitespace-nowrap">
               Simulação personalizada (pagantes):
             </label>
@@ -1446,7 +1679,7 @@ export const ExcursionCalculatorPanel: React.FC<ExcursionCalculatorPanelProps> =
               max={999}
               value={customOccupancy}
               onChange={(e) => setCustomOccupancy(Math.max(0, Number(e.target.value) || 0))}
-              className="odyssey-input w-20! min-h-8! py-1! px-2.5! font-mono tabular-nums"
+              className="odyssey-input w-24! min-h-10! py-1! px-2.5! font-mono tabular-nums"
             />
           </div>
         </div>
@@ -1512,6 +1745,61 @@ export const ExcursionCalculatorPanel: React.FC<ExcursionCalculatorPanelProps> =
               ))}
             </tbody>
           </table>
+        </div>
+
+        <div className="occupancy-mobile-list">
+          {evaluation.scenarios.map((sc) => (
+            <div key={sc.id} className="occupancy-mobile-card">
+              <div className="occupancy-mobile-head">
+                <div className="min-w-0">
+                  <span className="block truncate font-semibold text-white">{sc.label}</span>
+                  <small className="block text-[11px] text-slate-400 mt-0.5 tabular-nums">
+                    {sc.payingPassengers} pag.
+                    {sc.nonPayingPassengers > 0 ? ` + ${sc.nonPayingPassengers} n/pag.` : ''} ·{' '}
+                    {sc.occupancyPercent.toFixed(1)}% ({sc.seatedPassengers} assentos)
+                  </small>
+                </div>
+                <strong
+                  className={`shrink-0 font-mono text-sm tabular-nums ${
+                    sc.profitCents >= 0 ? 'text-emerald-400' : 'text-red-400'
+                  }`}
+                >
+                  {formatBRL(sc.profitCents)}
+                </strong>
+              </div>
+
+              {sc.exceedsCapacity && (
+                <p className="text-[11px] text-red-400">
+                  {sc.capacityWarning || 'Acima da capacidade operacional'}
+                </p>
+              )}
+
+              <div className="grid grid-cols-2 gap-2 pt-1.5 border-t border-white/10 text-xs tabular-nums">
+                <div>
+                  <span className="text-slate-400 block text-[10px]">Receita</span>
+                  <span className="font-mono text-white">{formatBRL(sc.revenueCents)}</span>
+                </div>
+                <div>
+                  <span className="text-slate-400 block text-[10px]">Custos (c/ taxas)</span>
+                  <span className="font-mono text-slate-200">
+                    {formatBRL(sc.totalCostsCents)}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-slate-400 block text-[10px]">Margem</span>
+                  <span className="font-mono text-slate-200">
+                    {sc.marginPercent.toFixed(1)}%
+                  </span>
+                </div>
+                <div>
+                  <span className="text-slate-400 block text-[10px]">Custo médio/pag.</span>
+                  <span className="font-mono text-slate-200">
+                    {formatBRL(sc.avgCostPerPassengerCents)}
+                  </span>
+                </div>
+              </div>
+            </div>
+          ))}
         </div>
       </section>
 

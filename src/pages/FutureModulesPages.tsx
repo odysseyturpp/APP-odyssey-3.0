@@ -291,47 +291,80 @@ export const ClientsDirectoryPage: React.FC = () => {
             </p>
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="occupancy-table">
-              <thead>
-                <tr>
-                  <th>Nome completo</th>
-                  <th>CPF</th>
-                  <th>WhatsApp / Telefone</th>
-                  <th>Nascimento</th>
-                  <th>E-mail</th>
-                  <th className="text-right">Ações</th>
-                </tr>
-              </thead>
-              <tbody>
-                {clients.map((c) => (
-                  <tr key={c.id}>
-                    <td>{c.fullName}</td>
-                    <td className="font-mono text-slate-300">
-                      {c.cpf ? formatCPF(c.cpf) : '—'}
-                    </td>
-                    <td className="text-slate-300">
-                      {c.whatsapp || c.phone || '—'}
-                    </td>
-                    <td className="font-mono text-slate-300">
-                      {c.birthDate ? formatDateBR(c.birthDate) : '—'}
-                    </td>
-                    <td className="text-slate-300">{c.email || '—'}</td>
-                    <td className="text-right">
-                      <button
-                        type="button"
-                        onClick={() => openEdit(c)}
-                        className="odyssey-btn-outline h-7 px-2.5 text-xs"
-                      >
-                        <Edit2 className="w-3 h-3 text-sky-400" />
-                        Editar
-                      </button>
-                    </td>
+          <>
+            <div className="overflow-x-auto">
+              <table className="occupancy-table">
+                <thead>
+                  <tr>
+                    <th>Nome completo</th>
+                    <th>CPF</th>
+                    <th>WhatsApp / Telefone</th>
+                    <th>Nascimento</th>
+                    <th>E-mail</th>
+                    <th className="text-right">Ações</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody>
+                  {clients.map((c) => (
+                    <tr key={c.id}>
+                      <td>{c.fullName}</td>
+                      <td className="font-mono text-slate-300">
+                        {c.cpf ? formatCPF(c.cpf) : '—'}
+                      </td>
+                      <td className="text-slate-300">
+                        {c.whatsapp || c.phone || '—'}
+                      </td>
+                      <td className="font-mono text-slate-300">
+                        {c.birthDate ? formatDateBR(c.birthDate) : '—'}
+                      </td>
+                      <td className="text-slate-300">{c.email || '—'}</td>
+                      <td className="text-right">
+                        <button
+                          type="button"
+                          onClick={() => openEdit(c)}
+                          className="odyssey-btn-outline h-7 px-2.5 text-xs"
+                        >
+                          <Edit2 className="w-3 h-3 text-sky-400" />
+                          Editar
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="occupancy-mobile-list">
+              {clients.map((c) => (
+                <div key={c.id} className="occupancy-mobile-card">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <span className="font-semibold text-sm text-white block truncate">
+                        {c.fullName}
+                      </span>
+                      <span className="text-xs text-slate-400 font-mono block mt-0.5">
+                        {c.cpf ? formatCPF(c.cpf) : 'CPF não informado'}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => openEdit(c)}
+                      className="odyssey-btn-outline min-h-10 px-3 text-xs shrink-0"
+                    >
+                      <Edit2 className="w-3.5 h-3.5 text-sky-400" />
+                      Editar
+                    </button>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-300 pt-1.5 border-t border-white/10">
+                    <span>{c.whatsapp || c.phone || 'Sem telefone'}</span>
+                    <span className="font-mono text-slate-400">
+                      {c.birthDate ? `Nasc. ${formatDateBR(c.birthDate)}` : c.email || '—'}
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </>
         )}
       </section>
     </div>

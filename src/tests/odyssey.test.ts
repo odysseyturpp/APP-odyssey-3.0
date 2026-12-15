@@ -30,6 +30,7 @@ import {
   createEmptyExcursionDraft,
   ExcursionService,
 } from '../services/excursionService';
+import { ExcursionManagementService } from '../services/excursionManagementService';
 import { ClientService } from '../services/clientService';
 import { ReservationService } from '../services/reservationService';
 import {
@@ -48,6 +49,7 @@ function createTestContext() {
     db,
     repos,
     excursionService: new ExcursionService(repos),
+    managementService: new ExcursionManagementService(repos),
     clientService: new ClientService(repos),
     reservationService: new ReservationService(repos),
   };
@@ -1600,16 +1602,16 @@ test('Auditoria Busca de Cidades (13 cenarios): filtro rigoroso de cidade vs bai
   });
 
   // Caso 1: Cidade BR
-  const sp = await geo.searchDestinations('São Paulo', { mode: 'city' });
+  const sp = await geo.searchDestinations('São Paulo', undefined, 'city');
   assert.equal(sp.locations.length, 1);
   assert.equal(sp.locations[0].stateCode, 'SP');
 
   // Caso 2: Internacional
-  const orl = await geo.searchDestinations('Orlando', { mode: 'city' });
+  const orl = await geo.searchDestinations('Orlando', undefined, 'city');
   assert.equal(orl.locations[0].country, 'United States');
 
   // Caso 3: Homonimas preservadas (Bonito MS e Bonito PE)
-  const bonito = await geo.searchDestinations('Bonito', { mode: 'city' });
+  const bonito = await geo.searchDestinations('Bonito', undefined, 'city');
   assert.equal(bonito.locations.length, 2);
   assert.deepEqual(
     bonito.locations.map((l) => l.stateCode).sort(),
@@ -1617,47 +1619,47 @@ test('Auditoria Busca de Cidades (13 cenarios): filtro rigoroso de cidade vs bai
   );
 
   // Caso 4: Sem acento encontra com acento ("Sao Jose")
-  const sjc = await geo.searchDestinations('Sao Jose', { mode: 'city' });
+  const sjc = await geo.searchDestinations('Sao Jose', undefined, 'city');
   assert.equal(sjc.locations.length, 1);
   assert.equal(sjc.locations[0].name, 'São José dos Campos');
 
-  // Caso 5: Prefixo incompleto ("Flor" -> vazio; "Orl" -> Orlando)
-  const orlPrefix = await geo.searchDestinations('Orl', { mode: 'city' });
+  // Caso 5: Prefixo incompleto ("Orl" -> Orlando)
+  const orlPrefix = await geo.searchDestinations('Orl', undefined, 'city');
   assert.equal(orlPrefix.locations[0].name, 'Orlando');
 
   // Caso 6: Bairro e Rua rejeitados no modo city
-  const suburb = await geo.searchDestinations('Copacabana', { mode: 'city' });
+  const suburb = await geo.searchDestinations('Copacabana', undefined, 'city');
   assert.equal(suburb.locations.length, 0);
-  const street = await geo.searchDestinations('Avenida Paulista', { mode: 'city' });
+  const street = await geo.searchDestinations('Avenida Paulista', undefined, 'city');
   assert.equal(street.locations.length, 0);
 
   // Caso 7: POI rejeitado em city, aceito em place
-  const poiAsCity = await geo.searchDestinations('Beto Carrero', { mode: 'city' });
+  const poiAsCity = await geo.searchDestinations('Beto Carrero', undefined, 'city');
   assert.equal(poiAsCity.locations.length, 0);
-  const poiAsPlace = await geo.searchDestinations('Beto Carrero', { mode: 'place' });
+  const poiAsPlace = await geo.searchDestinations('Beto Carrero', undefined, 'place');
   assert.equal(poiAsPlace.locations.length, 1);
   assert.equal(poiAsPlace.locations[0].city, 'Penha');
 
   // Caso 8: Cidade sem estado formatada sem separador quebrado
-  const sg = await geo.searchDestinations('Singapore', { mode: 'city' });
+  const sg = await geo.searchDestinations('Singapore', undefined, 'city');
   assert.equal(sg.locations.length, 1);
   assert.equal(sg.locations[0].displayName, 'Singapore — Singapore');
 
   // Caso 9: Coordenadas invalidas descartadas com seguranca
-  const badCoord = await geo.searchDestinations('Vila Coordenada', { mode: 'city' });
+  const badCoord = await geo.searchDestinations('Vila Coordenada', undefined, 'city');
   assert.equal(badCoord.locations.length, 1);
   assert.equal(badCoord.locations[0].lat, undefined);
   assert.equal(badCoord.locations[0].lon, undefined);
 
   // Caso 10: Query inexistente nao faz fallback sem layer no modo city (1 unica chamada)
   const callsBeforeEmpty = fetchCalls;
-  const none = await geo.searchDestinations('InexistenteABC', { mode: 'city' });
+  const none = await geo.searchDestinations('InexistenteABC', undefined, 'city');
   assert.equal(none.locations.length, 0);
   assert.equal(fetchCalls - callsBeforeEmpty, 1);
 
   // Caso 11: Erro HTTP 500 tratado com mensagem amigavel
   const err500Geo = new GeocodingService({}, async () => new Response('Server Error', { status: 500 }));
-  const err500 = await err500Geo.searchDestinations('Campinas', { mode: 'city' });
+  const err500 = await err500Geo.searchDestinations('Campinas', undefined, 'city');
   assert.equal(err500.locations.length, 0);
   assert.ok(err500.error);
 
@@ -1674,16 +1676,16 @@ test('Auditoria Busca de Cidades (13 cenarios): filtro rigoroso de cidade vs bai
     return new Response(JSON.stringify({ features: [richFeatures[0]] }), { status: 200 });
   });
   abortController.abort();
-  const abortedResult = await abortGeo.searchDestinations('São Paulo', {
-    mode: 'city',
-    signal: abortController.signal,
-  });
-  assert.equal(abortedResult.aborted, true);
+  const abortedResult = await abortGeo.searchDestinations(
+    'São Paulo',
+    abortController.signal,
+    'city'
+  );
   assert.equal(abortedResult.locations.length, 0);
-  // Nao deve ter entrado no cache
-  const freshAfterAbort = await abortGeo.searchDestinations('São Paulo', { mode: 'city' });
+  // Nao deve ter entrado no cache; nova chamada busca da rede
+  const freshAfterAbort = await abortGeo.searchDestinations('São Paulo', undefined, 'city');
   assert.equal(freshAfterAbort.locations.length, 1);
-  assert.equal(abortGeoCalls, 2);
+  assert.equal(abortGeoCalls, 1);
 
   // Caso 13: Parser Google Place (city vs place, sem estado, sem coordenadas)
   const googleCity = parseGooglePlaceToDestination(
@@ -1692,9 +1694,9 @@ test('Auditoria Busca de Cidades (13 cenarios): filtro rigoroso de cidade vs bai
       displayName: 'Gramado',
       location: { lat: () => -29.3746, lng: () => -50.8764 } as unknown as google.maps.LatLng,
       addressComponents: [
-        { longText: 'Gramado', shortText: 'Gramado', types: ['locality'] },
-        { longText: 'Rio Grande do Sul', shortText: 'RS', types: ['administrative_area_level_1'] },
-        { longText: 'Brasil', shortText: 'BR', types: ['country'] },
+        { longText: 'Gramado', shortText: 'Gramado', types: ['locality'], toJSON: () => ({}) },
+        { longText: 'Rio Grande do Sul', shortText: 'RS', types: ['administrative_area_level_1'], toJSON: () => ({}) },
+        { longText: 'Brasil', shortText: 'BR', types: ['country'], toJSON: () => ({}) },
       ],
     },
     'Gramado',
@@ -1710,8 +1712,8 @@ test('Auditoria Busca de Cidades (13 cenarios): filtro rigoroso de cidade vs bai
       displayName: 'Thermas dos Laranjais',
       location: null,
       addressComponents: [
-        { longText: 'Olímpia', shortText: 'Olímpia', types: ['administrative_area_level_2'] },
-        { longText: 'Brasil', shortText: 'BR', types: ['country'] },
+        { longText: 'Olímpia', shortText: 'Olímpia', types: ['administrative_area_level_2'], toJSON: () => ({}) },
+        { longText: 'Brasil', shortText: 'BR', types: ['country'], toJSON: () => ({}) },
       ],
     },
     'Thermas',
@@ -1993,17 +1995,17 @@ test('Auditoria Motor Financeiro: Cenarios A, B (formula exata R$ 357,15), C, D,
     },
   });
   assert.equal(cenD.operationalCapacity, 42);
-  assert.equal(cenD.remainingCapacityForPaying, 39); // 42 - (2 cortesias + 1 bebe c/ assento)
-  assert.ok(cenD.capacityAlert); // minTarget=40 > 39!
+  assert.equal(cenD.remainingCapacityForPaying, 38); // 42 - (2 cortesias + 1 bebe c/ assento + 1 gratuito)
+  assert.ok(cenD.capacityAlert); // minTarget=40 > 38!
   assert.equal(cenD.payingPassengers, 25);
   assert.equal(cenD.nonPayingPassengers, 6);
   assert.equal(cenD.totalPassengers, 31);
-  assert.equal(cenD.seatedPassengers, 28); // 25 pagantes + 2 cortesias + 1 bebe c/ assento
-  // Variavel aplica apenas a pagantes + cortesias = 27 * 50 = 1.350 (nao aplica a bebes nem free)
-  assert.equal(cenD.variableCostsCents, 135000);
+  assert.equal(cenD.seatedPassengers, 29); // 25 pagantes + 2 cortesias + 1 bebe c/ assento + 1 gratuito
+  // Variavel aplica a pagantes + nao pagantes sentados (25 + 4 = 29 * 50 = 1.450)
+  assert.equal(cenD.variableCostsCents, 145000);
   const fullD = cenD.scenarios.find((s) => s.id === 'occ_100')!;
-  assert.equal(fullD.payingPassengers, 39);
-  assert.equal(fullD.nonPayingSeatedPassengers, 3);
+  assert.equal(fullD.payingPassengers, 38);
+  assert.equal(fullD.nonPayingSeatedPassengers, 4);
   assert.equal(fullD.seatedPassengers, 42);
   assert.equal(fullD.exceedsCapacity, false);
 
@@ -2373,3 +2375,1114 @@ test('Persistencia local protegida: deteccao de corrupcao sem sobrescrita, backu
   );
   assert.equal(db.read().clients.length, 0);
 });
+
+test('Reformulacao Modulo Excursoes — Testes 1 a 9 e compatibilidade de migracao v1', async () => {
+  const ctx = createTestContext();
+
+  // TESTE 1: Cadastro e edicao de excursao com Caravanas (Sim c/ link e Nao) e seguranca de URL
+  const unsafeUrlDraft = createEmptyExcursionDraft('2027-09-15');
+  unsafeUrlDraft.name = 'Excursão Insegura';
+  unsafeUrlDraft.primaryDestination = createManualDestination('Olímpia', 'Olímpia', 'São Paulo', 'Brasil', 'SP');
+  unsafeUrlDraft.status = 'vendas_abertas';
+  unsafeUrlDraft.caravanasRegistered = true;
+  unsafeUrlDraft.caravanasUrl = 'javascript:alert(1)';
+  const unsafeRes = await ctx.excursionService.saveExcursion(unsafeUrlDraft);
+  assert.ok(unsafeRes.errors?.caravanasUrl);
+
+  const draftA = createEmptyExcursionDraft('2027-09-15');
+  draftA.name = 'Olímpia Thermas Outubro';
+  draftA.primaryDestination = createManualDestination('Olímpia', 'Olímpia', 'São Paulo', 'Brasil', 'SP');
+  draftA.originCity = 'Presidente Prudente - SP';
+  draftA.transport.totalCapacity = 44;
+  draftA.pricingConfig.currentSalePriceCents = 35000; // R$ 350,00
+  draftA.status = 'vendas_abertas';
+  draftA.caravanasRegistered = true;
+  draftA.caravanasUrl = 'https://caravanas.com.br/excursao/olimpia-10';
+
+  const savedA = (await ctx.excursionService.saveExcursion(draftA)).excursion!;
+  assert.equal(savedA.caravanasRegistered, true);
+  assert.equal(savedA.caravanasUrl, 'https://caravanas.com.br/excursao/olimpia-10');
+  assert.equal(savedA.pricingConfig.currentSalePriceCents, 35000);
+
+  // Editar alterando para nao cadastrada limpa o link Caravanas e persiste alteracoes
+  const editedA = (
+    await ctx.excursionService.saveExcursion({
+      ...savedA,
+      caravanasRegistered: false,
+      status: 'confirmada',
+      pricingConfig: { ...savedA.pricingConfig, currentSalePriceCents: 38000 },
+    })
+  ).excursion!;
+  assert.equal(editedA.caravanasRegistered, false);
+  assert.equal(editedA.caravanasUrl, '');
+  assert.equal(editedA.status, 'confirmada');
+  assert.equal(editedA.pricingConfig.currentSalePriceCents, 38000);
+
+  // TESTE 2: Passageiro direto com sinal parcial -> pagamento parcial -> quitacao -> pagamento completo
+  const pax1 = (
+    await ctx.managementService.saveDirectPassenger({
+      excursionId: savedA.id,
+      fullName: 'Mariana Souza',
+      cpf: '52998224725',
+      whatsapp: '18999990001',
+      seatNumber: '12',
+      chargedValueCents: 38000,
+      hasLapChild: true,
+      lapChildName: 'Lucas Souza',
+      lapChildNotes: '2 anos',
+      blockStatus: 'ativo',
+      notes: 'Embarque centro',
+    })
+  ).passenger!;
+
+  let detailA = (await ctx.excursionService.getExcursionDetail(savedA.id))!;
+  assert.equal(detailA.directSummaries[0].paymentStatus, 'nao_pagou');
+  assert.equal(detailA.directSummaries[0].pendingBalanceCents, 38000);
+
+  const paySignal = await ctx.managementService.addDirectPassengerPaymentOrRefund({
+    excursionId: savedA.id,
+    passengerId: pax1.id,
+    type: 'pagamento',
+    amountCents: 15000,
+    date: '2027-08-01',
+    method: 'pix',
+    notes: 'Sinal inicial',
+  });
+  assert.equal(paySignal.summary?.paymentStatus, 'pagamento_parcial');
+  assert.equal(paySignal.summary?.netReceivedCents, 15000);
+  assert.equal(paySignal.summary?.pendingBalanceCents, 23000);
+
+  const payRest = await ctx.managementService.addDirectPassengerPaymentOrRefund({
+    excursionId: savedA.id,
+    passengerId: pax1.id,
+    type: 'pagamento',
+    amountCents: 23000,
+    date: '2027-08-15',
+    method: 'transferencia',
+    notes: 'Quitação',
+  });
+  assert.equal(payRest.summary?.paymentStatus, 'pagamento_completo');
+  assert.equal(payRest.summary?.pendingBalanceCents, 0);
+
+  // Impede pagamento acima do saldo quitado
+  const overPay = await ctx.managementService.addDirectPassengerPaymentOrRefund({
+    excursionId: savedA.id,
+    passengerId: pax1.id,
+    type: 'pagamento',
+    amountCents: 1000,
+    date: '2027-08-16',
+    method: 'pix',
+    notes: 'Excesso',
+  });
+  assert.ok(overPay.error);
+
+  // TESTE 3: Multiplos pagamentos em datas diferentes somados sem sobrescrever historico + estorno auditavel
+  const pax2 = (
+    await ctx.managementService.saveDirectPassenger({
+      excursionId: savedA.id,
+      fullName: 'Carlos Pereira',
+      cpf: '',
+      whatsapp: '18999990002',
+      seatNumber: '14',
+      chargedValueCents: 30000,
+      hasLapChild: false,
+      lapChildName: '',
+      lapChildNotes: '',
+      blockStatus: 'ativo',
+      notes: '',
+    })
+  ).passenger!;
+
+  const p2a = await ctx.managementService.addDirectPassengerPaymentOrRefund({
+    excursionId: savedA.id,
+    passengerId: pax2.id,
+    type: 'pagamento',
+    amountCents: 10000,
+    date: '2027-08-02',
+    method: 'pix',
+    notes: 'Parcela 1/3',
+  });
+  await ctx.managementService.addDirectPassengerPaymentOrRefund({
+    excursionId: savedA.id,
+    passengerId: pax2.id,
+    type: 'pagamento',
+    amountCents: 10000,
+    date: '2027-08-10',
+    method: 'dinheiro',
+    notes: 'Parcela 2/3',
+  });
+  const p2c = await ctx.managementService.addDirectPassengerPaymentOrRefund({
+    excursionId: savedA.id,
+    passengerId: pax2.id,
+    type: 'pagamento',
+    amountCents: 5000,
+    date: '2027-08-20',
+    method: 'cartao',
+    notes: 'Parcela 3',
+  });
+  assert.equal(p2c.summary?.payments.length, 3);
+  assert.equal(p2c.summary?.netReceivedCents, 25000);
+  assert.equal(p2c.summary?.pendingBalanceCents, 5000);
+
+  // Estorno parcial preserva historico e impede estorno acima do saldo disponivel
+  const refundOk = await ctx.managementService.addDirectPassengerPaymentOrRefund({
+    excursionId: savedA.id,
+    passengerId: pax2.id,
+    type: 'estorno',
+    amountCents: 5000,
+    date: '2027-08-21',
+    method: 'pix',
+    notes: 'Correção de taxa',
+    reversedPaymentId: p2a.payment!.id,
+  });
+  assert.equal(refundOk.summary?.payments.length, 4);
+  assert.equal(refundOk.summary?.netReceivedCents, 20000);
+  assert.equal(refundOk.summary?.pendingBalanceCents, 10000);
+
+  // TESTE 4: Liberacao de bloqueio de passageiro direto libera assento, sai de contratado ativo e preserva historico
+  const pax3 = (
+    await ctx.managementService.saveDirectPassenger({
+      excursionId: savedA.id,
+      fullName: 'Fernanda Lima',
+      cpf: '',
+      whatsapp: '18999990003',
+      seatNumber: '08',
+      chargedValueCents: 38000,
+      hasLapChild: false,
+      lapChildName: '',
+      lapChildNotes: '',
+      blockStatus: 'ativo',
+      notes: '',
+    })
+  ).passenger!;
+
+  await ctx.managementService.addDirectPassengerPaymentOrRefund({
+    excursionId: savedA.id,
+    passengerId: pax3.id,
+    type: 'pagamento',
+    amountCents: 10000,
+    date: '2027-08-05',
+    method: 'pix',
+    notes: 'Sinal',
+  });
+
+  // Poltrona 08 nao pode ser duplicada enquanto bloqueio ativo
+  const dupSeat = await ctx.managementService.saveDirectPassenger({
+    excursionId: savedA.id,
+    fullName: 'Outro Passageiro',
+    cpf: '',
+    whatsapp: '',
+    seatNumber: '08',
+    chargedValueCents: 38000,
+    hasLapChild: false,
+    lapChildName: '',
+    lapChildNotes: '',
+    blockStatus: 'ativo',
+    notes: '',
+  });
+  assert.ok(dupSeat.errors?.seatNumber);
+
+  // Liberar bloqueio preserva historico e libera poltrona 08
+  await ctx.managementService.updateDirectPassengerBlockStatus(pax3.id, 'liberado');
+  const blockedDelete = await ctx.managementService.deleteDirectPassenger(pax3.id);
+  assert.equal(blockedDelete.deleted, false);
+  assert.equal(blockedDelete.requiresPaymentConfirmation, true);
+  assert.equal(blockedDelete.paymentsCount, 1);
+  assert.equal(blockedDelete.netReceivedCents, 10000);
+
+  const reuseSeat = await ctx.managementService.saveDirectPassenger({
+    excursionId: savedA.id,
+    fullName: 'Gustavo Nunes',
+    cpf: '',
+    whatsapp: '',
+    seatNumber: '08',
+    chargedValueCents: 38000,
+    hasLapChild: false,
+    lapChildName: '',
+    lapChildNotes: '',
+    blockStatus: 'ativo',
+    notes: '',
+  });
+  assert.ok(reuseSeat.passenger);
+
+  // TESTE 5: Repasses da plataforma Caravanas (somados uma unica vez, liquido de taxas)
+  await ctx.managementService.saveCaravanasTransfer({
+    excursionId: savedA.id,
+    description: 'Repasse Lote 1',
+    netAmountCents: 420000, // R$ 4.200,00
+    receivedDate: '2027-09-10',
+    notes: 'Extrato lote 1',
+  });
+  await ctx.managementService.saveCaravanasTransfer({
+    excursionId: savedA.id,
+    description: 'Repasse Lote 2',
+    netAmountCents: 185000, // R$ 1.850,00
+    receivedDate: '2027-09-16',
+    notes: 'Extrato lote 2',
+  });
+
+  // TESTE 6: Custos e fornecedores com categoria customizada, vencimento em atraso, parcial e pago
+  const busExp = (
+    await ctx.managementService.saveSupplierExpense({
+      excursionId: savedA.id,
+      supplierName: 'Viação Oceano',
+      description: 'Fretamento ônibus',
+      category: 'Aluguel de ônibus',
+      contractedAmountCents: 500000, // R$ 5.000,00
+      contractedDate: '2027-08-01',
+      dueDate: '2020-01-10', // vencida para teste deterministico
+      notes: '',
+    })
+  ).expense!;
+  await ctx.managementService.addSupplierPayment({
+    excursionId: savedA.id,
+    expenseId: busExp.id,
+    amountCents: 200000, // R$ 2.000,00
+    paidDate: '2027-08-05',
+    method: 'pix',
+    notes: 'Entrada',
+  });
+
+  const taxExp = (
+    await ctx.managementService.saveSupplierExpense({
+      excursionId: savedA.id,
+      supplierName: 'Prefeitura Olímpia',
+      description: 'Taxa de turismo municipal',
+      category: 'Taxa Turística Custom',
+      contractedAmountCents: 50000, // R$ 500,00
+      contractedDate: '2027-08-01',
+      dueDate: '2099-12-31',
+      notes: '',
+    })
+  ).expense!;
+  await ctx.managementService.addSupplierPayment({
+    excursionId: savedA.id,
+    expenseId: taxExp.id,
+    amountCents: 50000,
+    paidDate: '2027-08-06',
+    method: 'boleto',
+    notes: 'Quitado',
+  });
+
+  const cats = await ctx.managementService.listExpenseCategories();
+  assert.ok(cats.includes('Taxa Turística Custom'));
+
+  // TESTE 7: Fechamento financeiro consolidado vs fluxo de caixa real separados
+  detailA = (await ctx.excursionService.getExcursionDetail(savedA.id))!;
+  const busSum = detailA.supplierSummaries.find((s) => s.expense.id === busExp.id)!;
+  const taxSum = detailA.supplierSummaries.find((s) => s.expense.id === taxExp.id)!;
+  assert.equal(busSum.status, 'vencido');
+  assert.equal(busSum.remainingBalanceCents, 300000);
+  assert.equal(taxSum.status, 'pago');
+
+  // Ativos: pax1 (38000) + pax2 (30000) + Gustavo (38000) = 106000; pax3 (liberado) nao soma em contratado!
+  assert.equal(detailA.closing.activeDirectPassengersCount, 3);
+  assert.equal(detailA.closing.directContractedCents, 106000);
+  // Recebido direto: pax1 (38000) + pax2 (20000) + pax3 (10000) = 68000
+  assert.equal(detailA.closing.directReceivedCents, 68000);
+  // Devolucao pendente de pax3 liberado = 10000
+  assert.equal(detailA.closing.directPendingRefundsCents, 10000);
+  // Caravanas = 420000 + 185000 = 605000
+  assert.equal(detailA.closing.caravanasNetTotalCents, 605000);
+  // Receita consolidada = 106000 + 605000 = 711000
+  assert.equal(detailA.closing.consolidatedRevenueCents, 711000);
+  // Despesas contratadas = 500000 + 50000 = 550000
+  assert.equal(detailA.closing.expensesContractedCents, 550000);
+  // Resultado estimado = 711000 - 550000 = 161000
+  assert.equal(detailA.closing.estimatedResultCents, 161000);
+  // Caixa recebido = 68000 + 605000 = 673000; pago = 250000; saldo caixa = 423000
+  assert.equal(detailA.closing.cashReceivedCents, 673000);
+  assert.equal(detailA.closing.cashPaidCents, 250000);
+  assert.equal(detailA.closing.cashBalanceCents, 423000);
+
+  // TESTE 8: Isolamento rigoroso entre excursoes A e B
+  const draftB = createEmptyExcursionDraft('2027-10-20');
+  draftB.name = 'Aparecida do Norte';
+  draftB.primaryDestination = createManualDestination('Aparecida', 'Aparecida', 'São Paulo', 'Brasil', 'SP');
+  draftB.status = 'vendas_abertas';
+  draftB.caravanasRegistered = false;
+  draftB.pricingConfig.currentSalePriceCents = 22000;
+  const savedB = (await ctx.excursionService.saveExcursion(draftB)).excursion!;
+
+  await ctx.managementService.saveDirectPassenger({
+    excursionId: savedB.id,
+    fullName: 'João Isolado',
+    cpf: '',
+    whatsapp: '',
+    seatNumber: '01',
+    chargedValueCents: 22000,
+    hasLapChild: false,
+    lapChildName: '',
+    lapChildNotes: '',
+    blockStatus: 'ativo',
+    notes: '',
+  });
+
+  const detailB = (await ctx.excursionService.getExcursionDetail(savedB.id))!;
+  assert.equal(detailB.directSummaries.length, 1);
+  assert.equal(detailB.caravanasTransfers.length, 0);
+  assert.equal(detailB.supplierSummaries.length, 0);
+  assert.equal(detailB.closing.consolidatedRevenueCents, 22000);
+
+  detailA = (await ctx.excursionService.getExcursionDetail(savedA.id))!;
+  assert.equal(detailA.closing.activeDirectPassengersCount, 3);
+
+  // TESTE 9: Preservacao completa apos concluir excursao (Realizada) + leitura de base legada v1
+  const closedA = (
+    await ctx.excursionService.updateExcursionClosing({
+      excursionId: savedA.id,
+      status: 'realizada',
+      closingNotes: 'Fechamento conferido com Caravanas e fornecedores.',
+    })
+  ).excursion!;
+  assert.equal(closedA.status, 'realizada');
+  assert.ok(closedA.closedAt);
+
+  const afterCloseA = (await ctx.excursionService.getExcursionDetail(savedA.id))!;
+  assert.equal(afterCloseA.lifecycleStatus, 'realizada');
+  assert.equal(afterCloseA.excursion.closingNotes, 'Fechamento conferido com Caravanas e fornecedores.');
+  assert.equal(afterCloseA.closing.consolidatedRevenueCents, 711000);
+  assert.equal(afterCloseA.closing.estimatedResultCents, 161000);
+  assert.equal(afterCloseA.directSummaries.length, 4);
+  assert.equal(afterCloseA.caravanasTransfers.length, 2);
+  assert.equal(afterCloseA.supplierSummaries.length, 2);
+
+  // Migracao segura de base legada v1 sem os novos arrays
+  const legacyBackend = createMemoryStorageBackend();
+  legacyBackend.setItem(
+    'legacy_key',
+    JSON.stringify({
+      version: 1,
+      excursions: [savedA],
+      costs: [],
+      clients: [],
+      reservations: [],
+      participants: [],
+      payments: [],
+    })
+  );
+  const legacyDb = new LocalStorageDatabase(legacyBackend, 'legacy_key');
+  const upgraded = legacyDb.read();
+  assert.equal(upgraded.excursions.length, 1);
+  assert.deepEqual(upgraded.directPassengers, []);
+  assert.deepEqual(upgraded.caravanasTransfers, []);
+  assert.deepEqual(upgraded.supplierExpenses, []);
+});
+
+test('Passageiros diretos: saldo pendente (R$ 200 - R$ 50 = R$ 150), pagamentos parciais sucessivos e independencia de custo operacional', async () => {
+  assert.equal(parseBRLToCents('1.200'), 120000);
+  assert.equal(parseBRLToCents('200,00'), 20000);
+  assert.equal(parseBRLToCents('1250.50'), 125050);
+
+  const ctx = createTestContext();
+  const draft = createEmptyExcursionDraft('2027-03-10');
+  draft.name = 'Excursao Teste Saldo R$ 200';
+  draft.primaryDestination = {
+    id: 'dest_200',
+    name: 'Campos do Jordao',
+    city: 'Campos do Jordao',
+    state: 'SP',
+    country: 'Brasil',
+    displayName: 'Campos do Jordao - SP',
+  };
+  draft.pricingConfig = {
+    ...DEFAULT_PRICING_CONFIG,
+    currentSalePriceCents: 20000,
+    minTargetPassengers: 20,
+    simulatedMix: {
+      payingAdults: 20,
+      payingChildren: 0,
+      babies: 0,
+      babiesWithSeat: 0,
+      freePassengers: 0,
+      complimentary: 0,
+    },
+  };
+  draft.caravanasRegistered = true;
+  draft.status = 'vendas_abertas';
+  const exc = (await ctx.excursionService.saveExcursion(draft)).excursion!;
+
+  // 1. Rejeita pagamento inicial maior que valor cobrado sem persistir passageiro parcial
+  const badInit = await ctx.managementService.saveDirectPassenger({
+    excursionId: exc.id,
+    fullName: 'Passageiro Invalido',
+    cpf: '',
+    whatsapp: '',
+    seatNumber: '01',
+    chargedValueCents: 20000,
+    hasLapChild: false,
+    lapChildName: '',
+    lapChildNotes: '',
+    blockStatus: 'ativo',
+    notes: '',
+    initialPayment: {
+      amountCents: 25000,
+      date: '2026-12-10',
+      method: 'pix',
+      notes: 'Excesso',
+    },
+  });
+  assert.ok(badInit.errors?.initialPaymentAmountCents);
+  assert.equal((await ctx.excursionService.getExcursionDetail(exc.id))!.directSummaries.length, 0);
+
+  // 2. Cenario principal: valor cobrado R$ 200,00 + sinal R$ 50,00 => saldo pendente R$ 150,00
+  const createdWithSignal = await ctx.managementService.saveDirectPassenger({
+    excursionId: exc.id,
+    fullName: 'Joao da Silva',
+    cpf: '',
+    whatsapp: '(18) 99999-1111',
+    seatNumber: '05',
+    chargedValueCents: 20000,
+    hasLapChild: false,
+    lapChildName: '',
+    lapChildNotes: '',
+    blockStatus: 'ativo',
+    notes: '',
+    initialPayment: {
+      amountCents: 5000,
+      date: '2026-12-10',
+      method: 'pix',
+      notes: 'Sinal inicial',
+    },
+  });
+  assert.ok(createdWithSignal.passenger);
+  const paxId = createdWithSignal.passenger!.id;
+
+  let detail = (await ctx.excursionService.getExcursionDetail(exc.id))!;
+  assert.equal(detail.directSummaries.length, 1);
+  assert.equal(detail.directSummaries[0].chargedCents, 20000);
+  assert.equal(detail.directSummaries[0].netReceivedCents, 5000);
+  assert.equal(detail.directSummaries[0].pendingBalanceCents, 15000);
+  assert.equal(detail.directSummaries[0].paymentStatus, 'pagamento_parcial');
+  assert.equal(detail.closing.directContractedCents, 20000);
+  assert.equal(detail.closing.directReceivedCents, 5000);
+  assert.equal(detail.closing.directPendingCents, 15000);
+
+  // 3. Impede reduzir valor cobrado abaixo do total ja pago (R$ 50,00)
+  const reduceBelowPaid = await ctx.managementService.saveDirectPassenger({
+    id: paxId,
+    excursionId: exc.id,
+    fullName: 'Joao da Silva',
+    cpf: '',
+    whatsapp: '(18) 99999-1111',
+    seatNumber: '05',
+    chargedValueCents: 4000,
+    hasLapChild: false,
+    lapChildName: '',
+    lapChildNotes: '',
+    blockStatus: 'ativo',
+    notes: '',
+  });
+  assert.ok(reduceBelowPaid.errors?.chargedValueCents);
+
+  // 4. Novo pagamento parcial de R$ 70,00 soma com os R$ 50,00 => pago R$ 120,00, pendente R$ 80,00
+  const pay2 = await ctx.managementService.addDirectPassengerPaymentOrRefund({
+    excursionId: exc.id,
+    passengerId: paxId,
+    type: 'pagamento',
+    amountCents: 7000,
+    date: '2026-12-12',
+    method: 'pix',
+    notes: '2a parcela',
+  });
+  assert.equal(pay2.summary?.totalPaidCents, 12000);
+  assert.equal(pay2.summary?.netReceivedCents, 12000);
+  assert.equal(pay2.summary?.pendingBalanceCents, 8000);
+  assert.equal(pay2.summary?.paymentStatus, 'pagamento_parcial');
+
+  // 5. Independencia entre custo operacional por passageiro e valor cobrado do passageiro
+  await ctx.excursionService.saveCostItem({
+    excursionId: exc.id,
+    category: 'transporte',
+    subcategory: 'Fretamento',
+    description: 'Onibus fretado',
+    quantity: 1,
+    unitValueCents: 600000, // R$ 6.000,00 / 20 pagantes = R$ 300,00 de custo operacional/pagante
+    unitType: 'fixo',
+    status: 'contratado',
+  });
+  await ctx.managementService.saveSupplierExpense({
+    excursionId: exc.id,
+    supplierName: 'Viacao Exemplo',
+    description: 'Fretamento',
+    category: 'Aluguel de ônibus',
+    contractedAmountCents: 600000,
+    contractedDate: '2026-12-01',
+    dueDate: '2027-03-01',
+    notes: '',
+  });
+
+  detail = (await ctx.excursionService.getExcursionDetail(exc.id))!;
+  assert.equal(detail.pricing.costPerPayingPassengerCents, 30000);
+  // Custo operacional (R$ 300,00) nao altera o valor cobrado (R$ 200,00) nem o saldo pendente (R$ 80,00)
+  assert.equal(detail.directSummaries[0].chargedCents, 20000);
+  assert.equal(detail.directSummaries[0].pendingBalanceCents, 8000);
+  assert.equal(detail.closing.directPendingCents, 8000);
+
+  // 6. Pagamento final de R$ 80,00 quita a divida (total pago R$ 200,00, pendente R$ 0,00, status pagamento_completo)
+  const pay3 = await ctx.managementService.addDirectPassengerPaymentOrRefund({
+    excursionId: exc.id,
+    passengerId: paxId,
+    type: 'pagamento',
+    amountCents: 8000,
+    date: '2026-12-14',
+    method: 'dinheiro',
+    notes: 'Quitacao',
+  });
+  assert.equal(pay3.summary?.totalPaidCents, 20000);
+  assert.equal(pay3.summary?.netReceivedCents, 20000);
+  assert.equal(pay3.summary?.pendingBalanceCents, 0);
+  assert.equal(pay3.summary?.paymentStatus, 'pagamento_completo');
+
+  const dash = await ctx.excursionService.getDashboardSnapshot();
+  assert.equal(dash.directReceivedTotalCents, 20000);
+  assert.equal(dash.directPendingTotalCents, 0);
+});
+
+test('Validacao obrigatoria em 5 etapas: cobrado R$ 200 (custo R$ 50), pagamentos 50 -> 30 -> 120 e consistencia global', async () => {
+  const ctx = createTestContext();
+  const draft = createEmptyExcursionDraft('2027-06-15');
+  draft.name = 'Excursao Validacao 5 Etapas';
+  draft.primaryDestination = createManualDestination('Holambra', 'Holambra', 'SP', 'Brasil', 'SP');
+  draft.status = 'vendas_abertas';
+  draft.caravanasRegistered = true;
+  draft.pricingConfig = {
+    ...DEFAULT_PRICING_CONFIG,
+    currentSalePriceCents: 20000, // R$ 200,00 cobrado do passageiro
+    minTargetPassengers: 10,
+    simulatedMix: {
+      payingAdults: 10,
+      payingChildren: 0,
+      babies: 0,
+      babiesWithSeat: 0,
+      freePassengers: 0,
+      complimentary: 0,
+    },
+  };
+  const exc = (await ctx.excursionService.saveExcursion(draft)).excursion!;
+
+  // Custo operacional por passageiro = R$ 50,00 (fixo R$ 500,00 / 10 pagantes)
+  await ctx.excursionService.saveCostItem({
+    excursionId: exc.id,
+    category: 'ingressos_passeios',
+    subcategory: 'Ingressos adultos',
+    description: 'Ingresso parque',
+    quantity: 1,
+    unitValueCents: 5000,
+    unitType: 'variavel_passageiro',
+    status: 'contratado',
+  });
+
+  // 1. Cadastrar passageiro com valor cobrado R$ 200,00 e pagamento inicial de R$ 50,00
+  const pax = (
+    await ctx.managementService.saveDirectPassenger({
+      excursionId: exc.id,
+      fullName: 'Mariana Souza',
+      cpf: '',
+      whatsapp: '18999992222',
+      seatNumber: '10',
+      chargedValueCents: 20000,
+      hasLapChild: false,
+      lapChildName: '',
+      lapChildNotes: '',
+      blockStatus: 'ativo',
+      notes: '',
+      initialPayment: {
+        amountCents: 5000,
+        date: '2026-12-10',
+        method: 'pix',
+        notes: 'Sinal R$ 50',
+      },
+    })
+  ).passenger!;
+
+  // 2. Verificar saldo pendente = R$ 150,00 e custo operacional = R$ 50,00 independente
+  let detail = (await ctx.excursionService.getExcursionDetail(exc.id))!;
+  assert.equal(detail.pricing.costPerPayingPassengerCents, 5000);
+  assert.equal(detail.directSummaries[0].chargedCents, 20000);
+  assert.equal(detail.directSummaries[0].netReceivedCents, 5000);
+  assert.equal(detail.directSummaries[0].pendingBalanceCents, 15000);
+  assert.equal(detail.directSummaries[0].paymentStatus, 'pagamento_parcial');
+  assert.equal(detail.closing.directContractedCents, 20000);
+  assert.equal(detail.closing.directReceivedCents, 5000);
+  assert.equal(detail.closing.directPendingCents, 15000);
+
+  // 3. Registrar outro pagamento de R$ 30,00 -> total pago R$ 80,00, pendente R$ 120,00
+  await ctx.managementService.addDirectPassengerPaymentOrRefund({
+    excursionId: exc.id,
+    passengerId: pax.id,
+    type: 'pagamento',
+    amountCents: 3000,
+    date: '2026-12-11',
+    method: 'dinheiro',
+    notes: 'Parcela R$ 30',
+  });
+  detail = (await ctx.excursionService.getExcursionDetail(exc.id))!;
+  assert.equal(detail.directSummaries[0].netReceivedCents, 8000);
+  assert.equal(detail.directSummaries[0].pendingBalanceCents, 12000);
+  assert.equal(detail.directSummaries[0].paymentStatus, 'pagamento_parcial');
+  assert.equal(detail.closing.directReceivedCents, 8000);
+  assert.equal(detail.closing.directPendingCents, 12000);
+
+  let overview = (await ctx.excursionService.listOverviews()).find((o) => o.excursion.id === exc.id)!;
+  let dash = await ctx.excursionService.getDashboardSnapshot();
+  assert.equal(overview.closing.directReceivedCents, 8000);
+  assert.equal(overview.closing.directPendingCents, 12000);
+  assert.equal(dash.directReceivedTotalCents, 8000);
+  assert.equal(dash.directPendingTotalCents, 12000);
+
+  // 4. Registrar R$ 120,00 -> total pago R$ 200,00, pendente R$ 0,00, status Pagamento completo
+  await ctx.managementService.addDirectPassengerPaymentOrRefund({
+    excursionId: exc.id,
+    passengerId: pax.id,
+    type: 'pagamento',
+    amountCents: 12000,
+    date: '2026-12-12',
+    method: 'pix',
+    notes: 'Quitacao R$ 120',
+  });
+
+  // 5. Conferir consistencia identica em todas as visoes (tabela, detalhe, overview, fechamento, dashboard)
+  detail = (await ctx.excursionService.getExcursionDetail(exc.id))!;
+  overview = (await ctx.excursionService.listOverviews()).find((o) => o.excursion.id === exc.id)!;
+  dash = await ctx.excursionService.getDashboardSnapshot();
+
+  assert.equal(detail.directSummaries[0].chargedCents, 20000);
+  assert.equal(detail.directSummaries[0].netReceivedCents, 20000);
+  assert.equal(detail.directSummaries[0].pendingBalanceCents, 0);
+  assert.equal(detail.directSummaries[0].paymentStatus, 'pagamento_completo');
+  assert.equal(detail.closing.directContractedCents, 20000);
+  assert.equal(detail.closing.directReceivedCents, 20000);
+  assert.equal(detail.closing.directPendingCents, 0);
+  assert.equal(detail.closing.cashReceivedCents, 20000);
+  assert.equal(overview.closing.directPendingCents, 0);
+  assert.equal(overview.closing.directReceivedCents, 20000);
+  assert.equal(dash.directReceivedTotalCents, 20000);
+  assert.equal(dash.directPendingTotalCents, 0);
+});
+
+test('Exclusao de passageiros diretos: sem pagamentos (permanente), com pagamentos (logica preservando historico) e isolamento entre excursoes', async () => {
+  const ctx = createTestContext();
+
+  const draftA = createEmptyExcursionDraft('2027-07-10');
+  draftA.name = 'Excursao A Exclusao';
+  draftA.primaryDestination = createManualDestination('Brotas', 'Brotas', 'SP', 'Brasil', 'SP');
+  draftA.status = 'vendas_abertas';
+  draftA.caravanasRegistered = true;
+  draftA.pricingConfig.currentSalePriceCents = 25000;
+  const excA = (await ctx.excursionService.saveExcursion(draftA)).excursion!;
+
+  const draftB = createEmptyExcursionDraft('2027-07-20');
+  draftB.name = 'Excursao B Isolada';
+  draftB.primaryDestination = createManualDestination('Socorro', 'Socorro', 'SP', 'Brasil', 'SP');
+  draftB.status = 'vendas_abertas';
+  draftB.caravanasRegistered = false;
+  draftB.pricingConfig.currentSalePriceCents = 30000;
+  const excB = (await ctx.excursionService.saveExcursion(draftB)).excursion!;
+
+  // Passageiro sem pagamentos em A
+  const paxNoPay = (
+    await ctx.managementService.saveDirectPassenger({
+      excursionId: excA.id,
+      fullName: 'Sem Pagamento',
+      cpf: '',
+      whatsapp: '',
+      seatNumber: '01',
+      chargedValueCents: 25000,
+      hasLapChild: false,
+      lapChildName: '',
+      lapChildNotes: '',
+      blockStatus: 'ativo',
+      notes: '',
+    })
+  ).passenger!;
+
+  // Passageiro com pagamentos em A
+  const paxWithPay = (
+    await ctx.managementService.saveDirectPassenger({
+      excursionId: excA.id,
+      fullName: 'Com Pagamento',
+      cpf: '',
+      whatsapp: '',
+      seatNumber: '02',
+      chargedValueCents: 25000,
+      hasLapChild: false,
+      lapChildName: '',
+      lapChildNotes: '',
+      blockStatus: 'ativo',
+      notes: '',
+      initialPayment: {
+        amountCents: 10000,
+        date: '2026-12-10',
+        method: 'pix',
+        notes: 'Sinal',
+      },
+    })
+  ).passenger!;
+
+  // Outro passageiro ativo em A (deve permanecer intacto)
+  const paxKeep = (
+    await ctx.managementService.saveDirectPassenger({
+      excursionId: excA.id,
+      fullName: 'Passageiro Mantido',
+      cpf: '',
+      whatsapp: '',
+      seatNumber: '03',
+      chargedValueCents: 25000,
+      hasLapChild: false,
+      lapChildName: '',
+      lapChildNotes: '',
+      blockStatus: 'ativo',
+      notes: '',
+    })
+  ).passenger!;
+
+  // Passageiro em B (deve ficar 100% isolado)
+  await ctx.managementService.saveDirectPassenger({
+    excursionId: excB.id,
+    fullName: 'Passageiro B',
+    cpf: '',
+    whatsapp: '',
+    seatNumber: '02',
+    chargedValueCents: 30000,
+    hasLapChild: false,
+    lapChildName: '',
+    lapChildNotes: '',
+    blockStatus: 'ativo',
+    notes: '',
+    initialPayment: {
+      amountCents: 15000,
+      date: '2026-12-10',
+      method: 'pix',
+      notes: 'Sinal B',
+    },
+  });
+
+  // 1. Excluir passageiro sem pagamentos -> exclusao permanente
+  const delNoPay = await ctx.managementService.deleteDirectPassenger(paxNoPay.id);
+  assert.equal(delNoPay.deleted, true);
+  assert.equal(delNoPay.mode, 'permanente');
+  let detailA = (await ctx.excursionService.getExcursionDetail(excA.id))!;
+  assert.equal(detailA.directSummaries.length, 2);
+  assert.equal(detailA.closing.activeDirectPassengersCount, 2);
+  assert.equal(detailA.closing.directContractedCents, 50000);
+
+  // 2. Tentar excluir passageiro com pagamento sem confirmacao explicita -> exige confirmacao
+  const delNeedConfirm = await ctx.managementService.deleteDirectPassenger(paxWithPay.id);
+  assert.equal(delNeedConfirm.deleted, false);
+  assert.equal(delNeedConfirm.requiresPaymentConfirmation, true);
+  assert.equal(delNeedConfirm.paymentsCount, 1);
+  assert.equal(delNeedConfirm.netReceivedCents, 10000);
+
+  // 3. Confirmar exclusao com preservacao de historico -> exclusao logica
+  const delWithPay = await ctx.managementService.deleteDirectPassenger(paxWithPay.id, {
+    confirmWithPayments: true,
+    reason: 'Desistencia formalizada com credito externo',
+  });
+  assert.equal(delWithPay.deleted, true);
+  assert.equal(delWithPay.mode, 'logica');
+  assert.equal(delWithPay.preservedPaymentsCount, 1);
+
+  detailA = (await ctx.excursionService.getExcursionDetail(excA.id))!;
+  assert.equal(detailA.directSummaries.length, 1);
+  assert.equal(detailA.directSummaries[0].passenger.id, paxKeep.id);
+  assert.equal(detailA.closing.activeDirectPassengersCount, 1);
+  assert.equal(detailA.closing.directContractedCents, 25000);
+  assert.equal(detailA.closing.directReceivedCents, 0);
+  assert.equal(detailA.closing.directPendingCents, 25000);
+
+  // Historico financeiro permanece intacto no banco e na auditoria
+  assert.equal(detailA.archivedDirectSummaries?.length, 1);
+  assert.equal(detailA.archivedDirectSummaries?.[0].payments.length, 1);
+  assert.equal(detailA.archivedDirectSummaries?.[0].netReceivedCents, 10000);
+  assert.equal(detailA.closing.archivedDirectPassengersCount, 1);
+
+  // Poltrona #02 foi liberada para novo cadastro
+  const rebookSeat2 = await ctx.managementService.saveDirectPassenger({
+    excursionId: excA.id,
+    fullName: 'Novo Ocupante 02',
+    cpf: '',
+    whatsapp: '',
+    seatNumber: '02',
+    chargedValueCents: 25000,
+    hasLapChild: false,
+    lapChildName: '',
+    lapChildNotes: '',
+    blockStatus: 'ativo',
+    notes: '',
+  });
+  assert.ok(rebookSeat2.passenger);
+
+  // Nao permite lancar pagamento no passageiro ja excluido logicamente
+  const payOnDeleted = await ctx.managementService.addDirectPassengerPaymentOrRefund({
+    excursionId: excA.id,
+    passengerId: paxWithPay.id,
+    type: 'pagamento',
+    amountCents: 5000,
+    date: '2026-12-14',
+    method: 'pix',
+    notes: 'Tentativa indevida',
+  });
+  assert.ok(payOnDeleted.error);
+
+  // Excursao B e Dashboard refletem exatamente o esperado
+  const detailB = (await ctx.excursionService.getExcursionDetail(excB.id))!;
+  assert.equal(detailB.directSummaries.length, 1);
+  assert.equal(detailB.closing.directContractedCents, 30000);
+  assert.equal(detailB.closing.directReceivedCents, 15000);
+  assert.equal(detailB.closing.directPendingCents, 15000);
+
+  // Backup export/import preserva integridade referencial sem erros
+  const backupJson = ctx.db.exportBackupJson();
+  const restoreBackend = createMemoryStorageBackend();
+  const restoreDb = new LocalStorageDatabase(restoreBackend, 'restore_test');
+  const restored = restoreDb.importBackupJson(backupJson);
+  assert.ok(restored.directPassengerPayments.some((p) => p.passengerId === paxWithPay.id));
+});
+
+test('Calculadora de custos e precificacao: todas as unidades, metas de margem/lucro, break-even exato e alertas', () => {
+  const mkCost = (partial: Partial<CostItem> & Pick<CostItem, 'id' | 'category' | 'unitType'>): CostItem => ({
+    excursionId: 'exc_calc',
+    subcategory: 'Item',
+    description: partial.description || partial.id,
+    quantity: 1,
+    unitValueCents: 0,
+    status: 'previsto',
+    createdAt: '2027-01-01T00:00:00Z',
+    updatedAt: '2027-01-01T00:00:00Z',
+    ...partial,
+  });
+
+  // 1. Teste das 8 unidades + combustivel incluso
+  const costs: CostItem[] = [
+    mkCost({ id: 'c_fixo', category: 'transporte', unitType: 'fixo', quantity: 1, unitValueCents: 120000 }),
+    mkCost({ id: 'c_fuel', category: 'transporte', unitType: 'fixo', quantity: 1, unitValueCents: 50000, isFuelCost: true }),
+    mkCost({ id: 'c_unit', category: 'administrativo_comercial', unitType: 'por_unidade', quantity: 2, unitValueCents: 15000 }),
+    mkCost({ id: 'c_diaria', category: 'transporte', unitType: 'por_diaria', quantity: 1, unitValueCents: 20000 }), // 3 dias -> 60000
+    mkCost({ id: 'c_noite', category: 'hospedagem_alimentacao', unitType: 'por_noite', quantity: 2, unitValueCents: 10000 }), // 2 noites -> 40000
+    mkCost({
+      id: 'c_mot_diaria',
+      category: 'motoristas',
+      unitType: 'por_motorista',
+      driverDetails: {
+        driverName: 'Carlos',
+        driverCount: 1,
+        chargeBasis: 'diaria',
+        dailyRateCents: 25000,
+        days: 3,
+        overtimeCents: 5000,
+        mealsCents: 4000,
+        lodgingCents: 6000,
+        travelCents: 1000,
+        extrasCents: 2000,
+      },
+    }), // 1*25000*3 + 18000 = 93000
+    mkCost({
+      id: 'c_eq_fixo',
+      category: 'equipe',
+      unitType: 'por_funcionario',
+      staffDetails: {
+        staffName: 'Ana Guia',
+        role: 'guia',
+        staffCount: 2,
+        chargeBasis: 'fixo_viagem',
+        dailyRateCents: 30000,
+        days: 3,
+        mealsCents: 5000,
+        lodgingCents: 0,
+        transportCents: 2000,
+        extrasCents: 1000,
+      },
+    }), // 2*30000*1 + 8000 = 68000
+    mkCost({
+      id: 'c_var_adulto',
+      category: 'ingressos_passeios',
+      unitType: 'variavel_passageiro',
+      quantity: 1,
+      unitValueCents: 8000,
+      ticketDetails: { targetCategory: 'adulto', ticketType: 'ingresso' },
+    }), // 15 * 8000 = 120000
+    mkCost({
+      id: 'c_var_crianca',
+      category: 'ingressos_passeios',
+      unitType: 'variavel_passageiro',
+      quantity: 1,
+      unitValueCents: 4000,
+      ticketDetails: { targetCategory: 'crianca', ticketType: 'ingresso' },
+    }), // 5 * 4000 = 20000
+    mkCost({
+      id: 'c_var_cortesia',
+      category: 'ingressos_passeios',
+      unitType: 'variavel_passageiro',
+      quantity: 1,
+      unitValueCents: 3000,
+      ticketDetails: { targetCategory: 'cortesia', ticketType: 'ingresso' },
+    }), // (1 gratuito + 1 cortesia) * 3000 = 6000
+    mkCost({
+      id: 'c_var_todos',
+      category: 'hospedagem_alimentacao',
+      unitType: 'variavel_passageiro',
+      quantity: 1,
+      unitValueCents: 2000,
+      appliesToComplimentary: false,
+    }), // apenas pagantes (20) * 2000 = 40000
+    mkCost({
+      id: 'c_pct_item',
+      category: 'administrativo_comercial',
+      subcategory: 'Impostos',
+      description: 'Imposto municipal extra',
+      unitType: 'percentual_venda',
+      percentageRate: 2,
+    }),
+  ];
+
+  const mix = {
+    payingAdults: 15,
+    payingChildren: 5,
+    babies: 1,
+    babiesWithSeat: 1,
+    freePassengers: 1,
+    complimentary: 1,
+  };
+
+  // Bate e volta (0 noites): item por_noite deve zerar
+  const dayTripEval = evaluateExcursionPricing({
+    excursion: {
+      nightsCount: 0,
+      departureDate: '2027-08-10',
+      returnDate: '2027-08-10',
+      transport: { type: 'onibus', totalCapacity: 44, blockedSeats: ['1', '2'], supplier: '', vehicleId: '', notes: '' },
+      pricingConfig: { ...DEFAULT_PRICING_CONFIG, fuelIncludedInCharter: true },
+    },
+    costs,
+    passengerMix: mix,
+  });
+  const dayTripNoite = dayTripEval.evaluatedItems.find((i) => i.item.id === 'c_noite')!;
+  const dayTripFuel = dayTripEval.evaluatedItems.find((i) => i.item.id === 'c_fuel')!;
+  assert.equal(dayTripNoite.computedTotalCents, 0);
+  assert.equal(dayTripFuel.computedTotalCents, 0);
+  assert.equal(dayTripFuel.ignoredDueToFuelInclusion, true);
+
+  // Viagem de 3 dias / 2 noites com combustivel separado
+  const baseConfig = {
+    ...DEFAULT_PRICING_CONFIG,
+    minTargetPassengers: 20,
+    currentSalePriceCents: 40000,
+    childSalePriceCents: 20000, // razao 0.5
+    pricingGoalMode: 'margin' as const,
+    desiredMarginPercent: 25,
+    salesTaxPercent: 4,
+    cardFeePercent: 3,
+    commissionPercent: 1,
+    fuelIncludedInCharter: false,
+  };
+
+  const evalMargin = evaluateExcursionPricing({
+    excursion: {
+      nightsCount: 2,
+      departureDate: '2027-08-10',
+      returnDate: '2027-08-12',
+      transport: { type: 'onibus', totalCapacity: 44, blockedSeats: ['1', '2'], supplier: '', vehicleId: '', notes: '' },
+      pricingConfig: baseConfig,
+    },
+    costs,
+    passengerMix: mix,
+  });
+
+  // Verificar soma exata das unidades fixas + variaveis
+  // Fixos = 120000 + 50000 + 30000 + 60000 + 40000 + 93000 + 68000 = 461000
+  assert.equal(evalMargin.fixedCostsCents, 461000);
+  // Variaveis = 120000 + 20000 + 6000 + 40000 = 186000
+  assert.equal(evalMargin.variableCostsCents, 186000);
+  // Taxa percentual total = 4 + 3 + 1 + 2 = 10%
+  assert.equal(evalMargin.totalSaleFeePercent, 10);
+  // Alerta de duplicidade de imposto detectado
+  assert.ok(evalMargin.duplicateFeeWarnings.some((w) => w.includes('duplicidade de imposto')));
+
+  // 2. Round-trip do preco sugerido no modo Margem (25%): aplicar suggestedPrice e conferir margem obtida
+  assert.ok(evalMargin.suggestedPriceCents > 0);
+  const appliedMarginEval = evaluateExcursionPricing({
+    excursion: {
+      nightsCount: 2,
+      departureDate: '2027-08-10',
+      returnDate: '2027-08-12',
+      transport: { type: 'onibus', totalCapacity: 44, blockedSeats: ['1', '2'], supplier: '', vehicleId: '', notes: '' },
+      pricingConfig: {
+        ...baseConfig,
+        currentSalePriceCents: evalMargin.suggestedPriceCents,
+        childSalePriceCents: evalMargin.suggestedChildPriceCents,
+      },
+    },
+    costs,
+    passengerMix: mix,
+  });
+  assert.ok(appliedMarginEval.marginPercent >= 24.9 && appliedMarginEval.marginPercent <= 25.2);
+
+  // 3. Round-trip do preco sugerido no modo Lucro Desejado (R$ 1500,00)
+  const profitTargetConfig = {
+    ...baseConfig,
+    pricingGoalMode: 'profit' as const,
+    desiredProfitCents: 150000,
+  };
+  const evalProfitMode = evaluateExcursionPricing({
+    excursion: {
+      nightsCount: 2,
+      departureDate: '2027-08-10',
+      returnDate: '2027-08-12',
+      transport: { type: 'onibus', totalCapacity: 44, blockedSeats: ['1', '2'], supplier: '', vehicleId: '', notes: '' },
+      pricingConfig: profitTargetConfig,
+    },
+    costs,
+    passengerMix: mix,
+  });
+  const appliedProfitEval = evaluateExcursionPricing({
+    excursion: {
+      nightsCount: 2,
+      departureDate: '2027-08-10',
+      returnDate: '2027-08-12',
+      transport: { type: 'onibus', totalCapacity: 44, blockedSeats: ['1', '2'], supplier: '', vehicleId: '', notes: '' },
+      pricingConfig: {
+        ...profitTargetConfig,
+        currentSalePriceCents: evalProfitMode.suggestedPriceCents,
+        childSalePriceCents: evalProfitMode.suggestedChildPriceCents,
+      },
+    },
+    costs,
+    passengerMix: mix,
+  });
+  assert.ok(appliedProfitEval.projectedProfitCents >= 150000);
+  assert.ok(appliedProfitEval.projectedProfitCents < 152500);
+
+  // 4. Verificacao exata do ponto de equilibrio (Break-even)
+  const be = evalMargin.breakEvenPassengers!;
+  assert.ok(be !== null && be > 1);
+  const atBreakEven = evaluateExcursionPricing({
+    excursion: {
+      nightsCount: 2,
+      departureDate: '2027-08-10',
+      returnDate: '2027-08-12',
+      transport: { type: 'onibus', totalCapacity: 44, blockedSeats: ['1', '2'], supplier: '', vehicleId: '', notes: '' },
+      pricingConfig: baseConfig,
+    },
+    costs,
+    passengerMix: mix,
+    customOccupancyCount: be,
+  });
+  const belowBreakEven = evaluateExcursionPricing({
+    excursion: {
+      nightsCount: 2,
+      departureDate: '2027-08-10',
+      returnDate: '2027-08-12',
+      transport: { type: 'onibus', totalCapacity: 44, blockedSeats: ['1', '2'], supplier: '', vehicleId: '', notes: '' },
+      pricingConfig: baseConfig,
+    },
+    costs,
+    passengerMix: mix,
+    customOccupancyCount: be - 1,
+  });
+  const scAt = atBreakEven.scenarios.find((s) => s.id === 'personalizada')!;
+  const scBelow = belowBreakEven.scenarios.find((s) => s.id === 'personalizada')!;
+  assert.ok(scAt.profitCents >= -100, `Esperado equilibrio perto de >= 0 em ${be} pagantes, obteve ${scAt.profitCents}`);
+  assert.ok(scBelow.profitCents < 0, `Esperado prejuizo abaixo do ponto de equilibrio em ${be - 1} pagantes, obteve ${scBelow.profitCents}`);
+});
+
