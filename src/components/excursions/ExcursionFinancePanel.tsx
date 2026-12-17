@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import {
+  AlertTriangle,
   CheckCircle2,
   Edit2,
   ExternalLink,
@@ -16,6 +17,7 @@ import {
   ExcursionClosingSummary,
 } from '../../types/domain';
 import { defaultExcursionManagementService } from '../../services/excursionManagementService';
+import { defaultExcursionService } from '../../services/excursionService';
 import { isSafeHttpUrl } from '../../domain/closingEngine';
 import { formatDateBR, todayISO } from '../../domain/dates';
 import { formatBRL } from '../../domain/money';
@@ -49,13 +51,38 @@ export const ExcursionFinancePanel: React.FC<ExcursionFinancePanelProps> = ({
   const [form, setForm] = useState<TransferFormState | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
+  const [activatingCaravanas, setActivatingCaravanas] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<CaravanasTransfer | null>(null);
 
   const safeCaravanasUrl = isSafeHttpUrl(excursion.caravanasUrl)
     ? excursion.caravanasUrl
     : '';
+  const isCaravanasEnabled = excursion.caravanasRegistered === true;
+
+  const handleEnableCaravanas = async () => {
+    setActivatingCaravanas(true);
+    const res = await defaultExcursionService.saveExcursion(
+      { ...excursion, caravanasRegistered: true },
+      { allowDraft: true }
+    );
+    setActivatingCaravanas(false);
+    if (res.errors) {
+      showToast('error', 'Não foi possível ativar vínculo', Object.values(res.errors)[0]);
+      return;
+    }
+    showToast('success', 'Vínculo com a Caravanas ativado');
+    await onRefresh();
+  };
 
   const openNewModal = () => {
+    if (!isCaravanasEnabled) {
+      showToast(
+        'warning',
+        'Vínculo Caravanas inativo',
+        'Ative o vínculo com a Caravanas antes de registrar repasses.'
+      );
+      return;
+    }
     setErrors({});
     setForm({
       description: `Repasse Caravanas — ${excursion.name}`,
@@ -94,7 +121,11 @@ export const ExcursionFinancePanel: React.FC<ExcursionFinancePanelProps> = ({
 
     if (res.errors) {
       setErrors(res.errors);
-      showToast('error', 'Verifique os dados do repasse');
+      showToast(
+        'error',
+        'Verifique os dados do repasse',
+        res.errors.general || undefined
+      );
       return;
     }
 
@@ -194,6 +225,25 @@ export const ExcursionFinancePanel: React.FC<ExcursionFinancePanelProps> = ({
         )}
       </div>
 
+      {!isCaravanasEnabled && (
+        <div className="p-4 rounded-xl bg-amber-500/10 border border-amber-400/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+          <div className="flex items-start gap-2.5 text-amber-200">
+            <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+            <p className="leading-relaxed">
+              Esta excursão ainda não está marcada como cadastrada na plataforma Caravanas. Ative o vínculo para liberar novos registros de repasses.
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={activatingCaravanas}
+            onClick={handleEnableCaravanas}
+            className="odyssey-btn-primary h-8 px-3 text-xs shrink-0"
+          >
+            {activatingCaravanas ? 'Ativando...' : 'Ativar vínculo Caravanas'}
+          </button>
+        </div>
+      )}
+
       {/* Gestão de Repasses */}
       <section className="content-band space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -207,8 +257,9 @@ export const ExcursionFinancePanel: React.FC<ExcursionFinancePanelProps> = ({
           </div>
           <button
             type="button"
+            disabled={!isCaravanasEnabled}
             onClick={openNewModal}
-            className="odyssey-btn-primary h-9 px-4 text-xs shrink-0"
+            className="odyssey-btn-primary h-9 px-4 text-xs shrink-0 disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <Plus className="w-4 h-4" />
             Registrar repasse Caravanas
@@ -224,8 +275,9 @@ export const ExcursionFinancePanel: React.FC<ExcursionFinancePanelProps> = ({
             </p>
             <button
               type="button"
+              disabled={!isCaravanasEnabled}
               onClick={openNewModal}
-              className="odyssey-btn-primary h-9 px-4 text-xs mt-2"
+              className="odyssey-btn-primary h-9 px-4 text-xs mt-2 disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <Plus className="w-4 h-4" />
               Registrar primeiro repasse

@@ -20,6 +20,7 @@ import {
   TravelPackageStatus,
 } from '../../types/domain';
 import {
+  computePackageDateDuration,
   computeTravelPackagePricing,
   isValidPackageImageSource,
   PACKAGE_CATEGORIES,
@@ -206,7 +207,22 @@ export const PackageFormModal: React.FC<PackageFormModalProps> = ({
     travelersBaseCount,
   ]);
 
+  const dateDurationHint = useMemo(
+    () => computePackageDateDuration(startDate, endDate),
+    [startDate, endDate]
+  );
+
   if (!open) return null;
+
+  const handleDateChange = (nextStart: string, nextEnd: string) => {
+    setStartDate(nextStart);
+    setEndDate(nextEnd);
+    const calc = computePackageDateDuration(nextStart, nextEnd);
+    if (calc?.valid) {
+      setNightsCount(calc.nightsCount);
+      setDurationDays(calc.durationDays);
+    }
+  };
 
   const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -440,7 +456,7 @@ export const PackageFormModal: React.FC<PackageFormModalProps> = ({
                   <input
                     type="date"
                     value={startDate}
-                    onChange={(e) => setStartDate(e.target.value)}
+                    onChange={(e) => handleDateChange(e.target.value, endDate)}
                     className="odyssey-input font-mono"
                   />
                   {errors.startDate && (
@@ -452,7 +468,7 @@ export const PackageFormModal: React.FC<PackageFormModalProps> = ({
                   <input
                     type="date"
                     value={endDate}
-                    onChange={(e) => setEndDate(e.target.value)}
+                    onChange={(e) => handleDateChange(startDate, e.target.value)}
                     className="odyssey-input font-mono"
                   />
                   {errors.endDate && (
@@ -506,6 +522,37 @@ export const PackageFormModal: React.FC<PackageFormModalProps> = ({
                   />
                 </div>
               </div>
+
+              {dateDurationHint && !dateDurationHint.valid && (
+                <div className="md:col-span-2 rounded-lg border border-red-400/30 bg-red-500/10 px-3 py-2 text-[11px] text-red-200">
+                  A data de retorno está anterior à data de ida.
+                </div>
+              )}
+
+              {dateDurationHint?.valid &&
+                (dateDurationHint.nightsCount !== nightsCount ||
+                  dateDurationHint.durationDays !== durationDays) && (
+                  <div className="md:col-span-2 rounded-lg border border-amber-400/30 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-200 flex flex-wrap items-center justify-between gap-2">
+                    <span>
+                      As datas informadas correspondem a{' '}
+                      <strong>
+                        {dateDurationHint.durationDays} dia(s) / {dateDurationHint.nightsCount}{' '}
+                        noite(s)
+                      </strong>
+                      .
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setNightsCount(dateDurationHint.nightsCount);
+                        setDurationDays(dateDurationHint.durationDays);
+                      }}
+                      className="text-sky-300 hover:text-sky-200 font-medium underline"
+                    >
+                      Ajustar pelas datas
+                    </button>
+                  </div>
+                )}
 
               {/* Imagem do card */}
               <div className="md:col-span-2 grid grid-cols-1 sm:grid-cols-[1fr_auto] gap-3 items-end pt-1">

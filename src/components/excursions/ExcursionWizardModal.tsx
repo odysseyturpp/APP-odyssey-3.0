@@ -136,10 +136,7 @@ export const ExcursionWizardModal: React.FC<ExcursionWizardModalProps> = ({
 
   const handleFinishAndPublish = async () => {
     const currentDraft = draftRef.current;
-    const lifecycle = normalizeExcursionStatus(currentDraft.status);
-    const targetStatus =
-      lifecycle === 'planejamento' ? 'vendas_abertas' : currentDraft.status;
-    const saved = await persistExcursion(false, targetStatus);
+    const saved = await persistExcursion(false, currentDraft.status);
     if (!saved) {
       setStep(1);
       return;
@@ -147,7 +144,7 @@ export const ExcursionWizardModal: React.FC<ExcursionWizardModalProps> = ({
     showToast(
       'success',
       editingExcursionId ? 'Excursão atualizada' : 'Excursão cadastrada',
-      `${saved.name} pronta para gerenciamento operacional e financeiro.`
+      `${saved.name} salva com situação ${normalizeExcursionStatus(saved.status) === 'planejamento' ? 'em planejamento' : 'ativa para gerenciamento'}.`
     );
     onCompleted(saved.id);
   };

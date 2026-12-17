@@ -75,6 +75,7 @@ export interface SupplierSummaryRow {
   supplier: Supplier;
   quotesCount: number;
   salesCount: number;
+  excursionsCount: number;
   excursionExpensesCount: number;
   totalOperationsCount: number;
   totalContractedCents: number;
@@ -102,6 +103,7 @@ export interface SupplierPayableRecord {
 export interface SupplierFinancialLedgerItem {
   id: string;
   source: 'agencia' | 'excursao';
+  type?: 'pagamento' | 'estorno';
   referenceTitle: string;
   paidDate: string;
   amountCents: number;
@@ -129,6 +131,7 @@ export interface SupplierProfileSnapshot {
   totals: {
     quotesCount: number;
     salesCount: number;
+    excursionsCount: number;
     excursionExpensesCount: number;
     activeObligationsCount: number;
     totalContractedCents: number;
@@ -373,18 +376,33 @@ export class SupplierService {
       const matchedQuotes = quotes.filter((q) =>
         matchesSupplierLink(q, supplier)
       );
-      const matchedOps = operations.filter((op) =>
-        matchesSupplierLink(
+      const matchedOps = operations.filter((op) => {
+        if (op.supplierAllocations && op.supplierAllocations.length > 0) {
+          return (
+            op.supplierAllocations.some((a) => matchesSupplierLink(a, supplier)) ||
+            matchesSupplierLink(
+              {
+                supplierId: op.supplierId || op.booking.supplierId,
+                supplierName: op.supplierName || op.booking.supplierName,
+              },
+              supplier
+            )
+          );
+        }
+        return matchesSupplierLink(
           {
             supplierId: op.supplierId || op.booking.supplierId,
             supplierName: op.supplierName || op.booking.supplierName,
           },
           supplier
-        )
-      );
+        );
+      });
       const matchedExcursionExpenses = excursionExpenses.filter((exp) =>
         matchesSupplierLink(exp, supplier)
       );
+      const distinctExcursionsCount = new Set(
+        matchedExcursionExpenses.map((e) => e.excursionId)
+      ).size;
 
       const agencySales = matchedOps.filter(
         (op) => op.isSale && op.status !== 'cancelada' && op.status !== 'perdida'
@@ -405,13 +423,26 @@ export class SupplierService {
           agencySupplierPayments,
           today
         );
-        totalContractedCents += sum.supplierContractedCents;
-        totalPaidCents += sum.supplierPaidCents;
-        totalPendingCents += sum.supplierPendingBalanceCents;
-        if (sum.isSupplierOverdue) overdueCount++;
+        if (sum.supplierAllocationSummaries && sum.supplierAllocationSummaries.length > 0) {
+          const matchedAllocs = sum.supplierAllocationSummaries.filter((a) =>
+            matchesSupplierLink(a.allocation, supplier)
+          );
+          for (const allocSum of matchedAllocs) {
+            totalContractedCents += allocSum.allocation.contractedCostCents;
+            totalPaidCents += allocSum.netPaidCents;
+            totalPendingCents += allocSum.pendingBalanceCents;
+            if (allocSum.isOverdue) overdueCount++;
+          }
+        } else {
+          totalContractedCents += sum.supplierContractedCents;
+          totalPaidCents += sum.supplierPaidCents;
+          totalPendingCents += sum.supplierPendingBalanceCents;
+          if (sum.isSupplierOverdue) overdueCount++;
+        }
       }
 
       for (const exp of matchedExcursionExpenses) {
+        if (exp.cancelledAt) continue;
         const expPays = excursionSupplierPayments.filter(
           (p) => p.expenseId === exp.id
         );
@@ -426,6 +457,7 @@ export class SupplierService {
         supplier,
         quotesCount: matchedQuotes.length + legacyQuoteOpsCount,
         salesCount: agencySales.length,
+        excursionsCount: distinctExcursionsCount,
         excursionExpensesCount: matchedExcursionExpenses.length,
         totalOperationsCount:
           matchedQuotes.length + matchedOps.length + matchedExcursionExpenses.length,
@@ -777,15 +809,27 @@ export class SupplierService {
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 
     const matchedOps = allOperations
-      .filter((op) =>
-        matchesSupplierLink(
+      .filter((op) => {
+        if (op.supplierAllocations && op.supplierAllocations.length > 0) {
+          return (
+            op.supplierAllocations.some((a) => matchesSupplierLink(a, supplier)) ||
+            matchesSupplierLink(
+              {
+                supplierId: op.supplierId || op.booking.supplierId,
+                supplierName: op.supplierName || op.booking.supplierName,
+              },
+              supplier
+            )
+          );
+        }
+        return matchesSupplierLink(
           {
             supplierId: op.supplierId || op.booking.supplierId,
             supplierName: op.supplierName || op.booking.supplierName,
           },
           supplier
-        )
-      )
+        );
+      })
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 
     const agencySales = matchedOps
@@ -812,6 +856,9 @@ export class SupplierService {
         departureDate: exc?.departureDate || '',
       };
     });
+    const distinctExcursionsCount = new Set(
+      matchedExpenses.map((e) => e.excursionId)
+    ).size;
 
     const excursionTransports = allExcursions
       .filter((exc) =>
@@ -836,78 +883,141 @@ export class SupplierService {
 
     for (const saleSum of agencySales) {
       const op = saleSum.operation;
-      if (op.status !== 'cancelada' && op.status !== 'perdida') {
-        payables.push({
-          id: `ag_${op.id}`,
-          source: 'agencia',
-          codeOrExcursion: `${op.code} · ${op.clientName}`,
-          description: op.description || op.destination || 'Venda Agência',
-          contractedDate: (op.convertedToSaleAt || op.createdAt).slice(0, 10),
-          dueDate: op.supplierDueDate || '',
-          contractedCents: saleSum.supplierContractedCents,
-          paidCents: saleSum.supplierPaidCents,
-          pendingCents: saleSum.supplierPendingBalanceCents,
-          isOverdue: saleSum.isSupplierOverdue,
-          statusLabel:
-            saleSum.supplierPaymentStatus === 'pago'
-              ? 'Pago'
-              : saleSum.isSupplierOverdue
-                ? 'Vencido'
-                : saleSum.supplierPaymentStatus === 'parcialmente_pago'
-                  ? 'Parcialmente pago'
-                  : saleSum.supplierContractedCents === 0
-                    ? 'Sem custo'
-                    : 'Pendente',
-          operationId: op.id,
-        });
-      }
+      if (saleSum.supplierAllocationSummaries && saleSum.supplierAllocationSummaries.length > 0) {
+        const matchedAllocSums = saleSum.supplierAllocationSummaries.filter((a) =>
+          matchesSupplierLink(a.allocation, supplier)
+        );
+        const matchedAllocIds = new Set(matchedAllocSums.map((a) => a.allocation.id));
+        if (op.status !== 'cancelada' && op.status !== 'perdida') {
+          for (const allocSum of matchedAllocSums) {
+            payables.push({
+              id: `ag_${op.id}_${allocSum.allocation.id}`,
+              source: 'agencia',
+              codeOrExcursion: `${op.code} · ${op.clientName}`,
+              description: `${allocSum.allocation.title} (${op.description || op.destination || 'Venda Agência'})`,
+              contractedDate: (op.convertedToSaleAt || op.createdAt).slice(0, 10),
+              dueDate: allocSum.allocation.dueDate || op.supplierDueDate || '',
+              contractedCents: allocSum.allocation.contractedCostCents,
+              paidCents: allocSum.netPaidCents,
+              pendingCents: allocSum.pendingBalanceCents,
+              isOverdue: allocSum.isOverdue,
+              statusLabel:
+                allocSum.status === 'pago'
+                  ? 'Pago'
+                  : allocSum.isOverdue
+                    ? 'Vencido'
+                    : allocSum.status === 'parcialmente_pago'
+                      ? 'Parcialmente pago'
+                      : allocSum.allocation.contractedCostCents === 0
+                        ? 'Sem custo'
+                        : 'Pendente',
+              operationId: op.id,
+            });
+          }
+        }
+        for (const pay of saleSum.supplierPayments) {
+          if (pay.allocationId && !matchedAllocIds.has(pay.allocationId)) continue;
+          if (
+            !pay.allocationId &&
+            !matchesSupplierLink(
+              {
+                supplierId: op.supplierId || op.booking.supplierId,
+                supplierName: op.supplierName || op.booking.supplierName,
+              },
+              supplier
+            )
+          ) {
+            continue;
+          }
+          financialHistory.push({
+            id: pay.id,
+            source: 'agencia',
+            type: pay.type ?? 'pagamento',
+            referenceTitle: `${op.code} · ${op.clientName}`,
+            paidDate: pay.paidDate,
+            amountCents: pay.amountCents,
+            method: pay.method,
+            notes: [pay.reason, pay.notes].filter(Boolean).join(' — '),
+          });
+        }
+      } else {
+        if (op.status !== 'cancelada' && op.status !== 'perdida') {
+          payables.push({
+            id: `ag_${op.id}`,
+            source: 'agencia',
+            codeOrExcursion: `${op.code} · ${op.clientName}`,
+            description: op.description || op.destination || 'Venda Agência',
+            contractedDate: (op.convertedToSaleAt || op.createdAt).slice(0, 10),
+            dueDate: op.supplierDueDate || '',
+            contractedCents: saleSum.supplierContractedCents,
+            paidCents: saleSum.supplierPaidCents,
+            pendingCents: saleSum.supplierPendingBalanceCents,
+            isOverdue: saleSum.isSupplierOverdue,
+            statusLabel:
+              saleSum.supplierPaymentStatus === 'pago'
+                ? 'Pago'
+                : saleSum.isSupplierOverdue
+                  ? 'Vencido'
+                  : saleSum.supplierPaymentStatus === 'parcialmente_pago'
+                    ? 'Parcialmente pago'
+                    : saleSum.supplierContractedCents === 0
+                      ? 'Sem custo'
+                      : 'Pendente',
+            operationId: op.id,
+          });
+        }
 
-      for (const pay of saleSum.supplierPayments) {
-        financialHistory.push({
-          id: pay.id,
-          source: 'agencia',
-          referenceTitle: `${op.code} · ${op.clientName}`,
-          paidDate: pay.paidDate,
-          amountCents: pay.amountCents,
-          method: pay.method,
-          notes: pay.notes,
-        });
+        for (const pay of saleSum.supplierPayments) {
+          financialHistory.push({
+            id: pay.id,
+            source: 'agencia',
+            type: pay.type ?? 'pagamento',
+            referenceTitle: `${op.code} · ${op.clientName}`,
+            paidDate: pay.paidDate,
+            amountCents: pay.amountCents,
+            method: pay.method,
+            notes: [pay.reason, pay.notes].filter(Boolean).join(' — '),
+          });
+        }
       }
     }
 
     for (const item of excursionExpenses) {
       const exp = item.summary.expense;
-      payables.push({
-        id: `exc_${exp.id}`,
-        source: 'excursao',
-        codeOrExcursion: item.excursionName,
-        description: exp.description,
-        contractedDate: exp.contractedDate,
-        dueDate: item.summary.nextDueDate,
-        contractedCents: item.summary.contractedAmountCents,
-        paidCents: item.summary.totalPaidCents,
-        pendingCents: item.summary.remainingBalanceCents,
-        isOverdue: item.summary.isOverdue,
-        statusLabel:
-          item.summary.status === 'pago'
-            ? 'Pago'
-            : item.summary.status === 'vencido'
-              ? 'Vencido'
-              : item.summary.status === 'parcialmente_pago'
-                ? 'Parcialmente pago'
-                : 'Pendente',
-        excursionId: exp.excursionId,
-      });
+      if (!exp.cancelledAt) {
+        payables.push({
+          id: `exc_${exp.id}`,
+          source: 'excursao',
+          codeOrExcursion: item.excursionName,
+          description: exp.description,
+          contractedDate: exp.contractedDate,
+          dueDate: item.summary.nextDueDate,
+          contractedCents: item.summary.contractedAmountCents,
+          paidCents: item.summary.totalPaidCents,
+          pendingCents: item.summary.remainingBalanceCents,
+          isOverdue: item.summary.isOverdue,
+          statusLabel:
+            item.summary.status === 'pago'
+              ? 'Pago'
+              : item.summary.status === 'vencido'
+                ? 'Vencido'
+                : item.summary.status === 'parcialmente_pago'
+                  ? 'Parcialmente pago'
+                  : 'Pendente',
+          excursionId: exp.excursionId,
+        });
+      }
 
       for (const pay of item.summary.payments) {
         financialHistory.push({
           id: pay.id,
           source: 'excursao',
+          type: pay.type ?? 'pagamento',
           referenceTitle: `${item.excursionName} · ${exp.description}`,
           paidDate: pay.paidDate,
           amountCents: pay.amountCents,
           method: pay.method,
-          notes: pay.notes,
+          notes: [pay.reason, pay.notes].filter(Boolean).join(' — '),
         });
       }
     }
@@ -939,6 +1049,7 @@ export class SupplierService {
       totals: {
         quotesCount: quotes.length,
         salesCount: agencySales.filter((s) => s.isActiveSale).length,
+        excursionsCount: distinctExcursionsCount,
         excursionExpensesCount: excursionExpenses.length,
         activeObligationsCount: payables.length,
         totalContractedCents,

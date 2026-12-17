@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  Archive,
   ArrowRightCircle,
   BarChart3,
   Briefcase,
@@ -8,6 +9,7 @@ import {
   CalendarClock,
   CheckCircle2,
   Clock,
+  Copy,
   DollarSign,
   FileSpreadsheet,
   GitBranch,
@@ -173,6 +175,7 @@ export const AgencyPage: React.FC<AgencyPageProps> = ({
   const [followUpFilter, setFollowUpFilter] = useState<FollowUpFilterMode>('todos');
   const [funnelStageFilter, setFunnelStageFilter] = useState<'todos' | AgencyFunnelStage>('todos');
   const [funnelAssigneeFilter, setFunnelAssigneeFilter] = useState('todos');
+  const [showArchivedInquiries, setShowArchivedInquiries] = useState(false);
 
   // Quotes filters
   const [quoteSearch, setQuoteSearch] = useState('');
@@ -270,6 +273,7 @@ export const AgencyPage: React.FC<AgencyPageProps> = ({
   const [fupNotes, setFupNotes] = useState('');
 
   const [cancellingOp, setCancellingOp] = useState<AgencyOperation | null>(null);
+  const [lostStageInquiry, setLostStageInquiry] = useState<AgencyInquiry | null>(null);
   const [deleteClientId, setDeleteClientId] = useState<string | null>(null);
 
   const lastCreateSignalRef = useRef(createSignal);
@@ -399,6 +403,7 @@ export const AgencyPage: React.FC<AgencyPageProps> = ({
   const pendingFollowUps = useMemo(() => {
     return inquiries
       .filter((inq) => {
+        if (inq.archivedAt) return false;
         const isOpen = AGENCY_FUNNEL_STAGE_MAP[inq.stage]?.isOpen;
         if (!isOpen) return false;
         const bucket = classifyFollowUp(inq.nextFollowUp, today);
@@ -417,7 +422,10 @@ export const AgencyPage: React.FC<AgencyPageProps> = ({
   }, [inquiries, today]);
 
   const openOpportunities = useMemo(
-    () => inquiries.filter((i) => AGENCY_FUNNEL_STAGE_MAP[i.stage]?.isOpen),
+    () =>
+      inquiries.filter(
+        (i) => !i.archivedAt && AGENCY_FUNNEL_STAGE_MAP[i.stage]?.isOpen
+      ),
     [inquiries]
   );
 
@@ -458,6 +466,7 @@ export const AgencyPage: React.FC<AgencyPageProps> = ({
     const q = funnelSearch.trim().toLowerCase();
     const qDigits = normalizeCPF(funnelSearch);
     return inquiries.filter((inq) => {
+      if (!showArchivedInquiries && inq.archivedAt) return false;
       if (funnelStageFilter !== 'todos' && inq.stage !== funnelStageFilter) return false;
       if (
         funnelAssigneeFilter !== 'todos' &&
@@ -481,6 +490,7 @@ export const AgencyPage: React.FC<AgencyPageProps> = ({
     });
   }, [
     inquiries,
+    showArchivedInquiries,
     funnelSearch,
     followUpFilter,
     funnelStageFilter,
@@ -642,6 +652,10 @@ export const AgencyPage: React.FC<AgencyPageProps> = ({
     inq: AgencyInquiry,
     nextStage: AgencyFunnelStage
   ) => {
+    if (nextStage === 'perdida') {
+      setLostStageInquiry(inq);
+      return;
+    }
     const res = await defaultAgencyService.changeInquiryStage(inq.id, nextStage);
     if (res.error) {
       showToast('error', 'Erro ao mover etapa', res.error);
@@ -653,6 +667,52 @@ export const AgencyPage: React.FC<AgencyPageProps> = ({
       `${inq.code} → ${AGENCY_FUNNEL_STAGE_MAP[nextStage].label}`
     );
     onDataChanged();
+  };
+
+  const handleConfirmLostInquiry = async (reason?: string) => {
+    if (!lostStageInquiry) return;
+    const target = lostStageInquiry;
+    setLostStageInquiry(null);
+    const res = await defaultAgencyService.changeInquiryStage(target.id, 'perdida', {
+      lossReason: reason,
+    });
+    if (res.error) {
+      showToast('error', 'Motivo obrigatório', res.error);
+      return;
+    }
+    showToast(
+      'warning',
+      'Oportunidade marcada como perdida',
+      `${target.code} · ${reason}`
+    );
+    onDataChanged();
+  };
+
+  const handleToggleArchiveInquiry = async (inq: AgencyInquiry) => {
+    const res = inq.archivedAt
+      ? await defaultAgencyService.unarchiveInquiry(inq.id)
+      : await defaultAgencyService.archiveInquiry(inq.id);
+    if (res.error) {
+      showToast('error', 'Não foi possível atualizar arquivo', res.error);
+      return;
+    }
+    showToast(
+      'info',
+      inq.archivedAt ? 'Atendimento restaurado' : 'Atendimento arquivado',
+      `${inq.code} · ${inq.clientName}`
+    );
+    onDataChanged();
+  };
+
+  const handleDuplicateQuote = async (qt: AgencyQuote) => {
+    const res = await defaultAgencyService.duplicateQuote(qt.id);
+    if (res.error || !res.quote) {
+      showToast('error', 'Erro ao duplicar cotação', res.error);
+      return;
+    }
+    showToast('success', 'Cotação duplicada', `${res.quote.code} pronta para revisão.`);
+    onDataChanged();
+    setQuoteModalState({ open: true, editingQuote: res.quote });
   };
 
   const handleCompleteFollowUp = async (inq: AgencyInquiry) => {
@@ -1787,6 +1847,19 @@ export const AgencyPage: React.FC<AgencyPageProps> = ({
                         </option>
                       ))}
                     </select>
+                    <button
+                      type="button"
+                      aria-pressed={showArchivedInquiries}
+                      onClick={() => setShowArchivedInquiries((v) => !v)}
+                      className={`odyssey-btn-outline h-9 px-3 text-xs shrink-0 ${
+                        showArchivedInquiries
+                          ? 'border-sky-400/50 bg-sky-500/15 text-sky-200'
+                          : ''
+                      }`}
+                    >
+                      <Archive className="w-3.5 h-3.5" />
+                      {showArchivedInquiries ? 'Ocultar arquivados' : 'Mostrar arquivados'}
+                    </button>
                   </div>
                 </div>
               </section>
@@ -1927,6 +2000,14 @@ export const AgencyPage: React.FC<AgencyPageProps> = ({
                                         className="odyssey-btn-primary h-7 px-2 text-[10.5px] flex-1"
                                       >
                                         + Cotação
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleToggleArchiveInquiry(inq)}
+                                        title={inq.archivedAt ? 'Desarquivar' : 'Arquivar'}
+                                        className="odyssey-btn-outline h-7 px-2 text-[10.5px]"
+                                      >
+                                        <Archive className="w-3 h-3" />
                                       </button>
                                     </div>
                                   </div>
@@ -2072,6 +2153,13 @@ export const AgencyPage: React.FC<AgencyPageProps> = ({
                                         className="odyssey-btn-outline h-8 px-2.5 text-[11px]"
                                       >
                                         Editar
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleToggleArchiveInquiry(inq)}
+                                        className="odyssey-btn-outline h-8 px-2.5 text-[11px]"
+                                      >
+                                        {inq.archivedAt ? 'Restaurar' : 'Arquivar'}
                                       </button>
                                     </div>
                                   </td>
@@ -2268,16 +2356,31 @@ export const AgencyPage: React.FC<AgencyPageProps> = ({
                       <tbody>
                         {filteredQuotes.map((qt) => {
                           const profit = qt.proposedPriceCents - qt.estimatedCostCents;
+                          const linkedOp = qt.convertedOperationId
+                            ? summaries.find(
+                                (s) => s.operation.id === qt.convertedOperationId
+                              )?.operation
+                            : undefined;
+                          const canConvert =
+                            !qt.convertedOperationId &&
+                            qt.status !== 'recusada' &&
+                            qt.status !== 'expirada';
                           return (
                             <tr key={qt.id}>
                               <td>
-                                <div className="flex items-center gap-2">
+                                <div className="flex items-center gap-2 flex-wrap">
                                   <span className="font-mono text-[11px] text-sky-300 font-semibold">
                                     {qt.code}
                                   </span>
                                   <span className="font-semibold text-white">
                                     {qt.clientName}
                                   </span>
+                                  {linkedOp?.status === 'cancelada' && (
+                                    <span className="status-badge status-cancelled">
+                                      <span className="dot" />
+                                      Venda cancelada ({linkedOp.code})
+                                    </span>
+                                  )}
                                 </div>
                                 <small>
                                   {qt.description || qt.destination || 'Sem descrição'}
@@ -2335,12 +2438,18 @@ export const AgencyPage: React.FC<AgencyPageProps> = ({
                                       onClick={() =>
                                         setSelectedOperationId(qt.convertedOperationId!)
                                       }
-                                      className="odyssey-btn-outline h-8 px-2.5 text-[11px] text-emerald-300"
+                                      className={`odyssey-btn-outline h-8 px-2.5 text-[11px] ${
+                                        linkedOp?.status === 'cancelada'
+                                          ? 'text-red-300'
+                                          : 'text-emerald-300'
+                                      }`}
                                     >
-                                      Abrir venda
+                                      {linkedOp?.status === 'cancelada'
+                                        ? 'Ver venda cancelada'
+                                        : 'Abrir venda'}
                                     </button>
                                   ) : (
-                                    qt.status !== 'recusada' && (
+                                    canConvert && (
                                       <button
                                         type="button"
                                         onClick={() =>
@@ -2353,6 +2462,15 @@ export const AgencyPage: React.FC<AgencyPageProps> = ({
                                       </button>
                                     )
                                   )}
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDuplicateQuote(qt)}
+                                    title="Duplicar cotação"
+                                    className="odyssey-btn-outline h-8 px-2.5 text-[11px]"
+                                  >
+                                    <Copy className="w-3.5 h-3.5" />
+                                    Duplicar
+                                  </button>
                                   <button
                                     type="button"
                                     onClick={() =>
@@ -2425,52 +2543,76 @@ export const AgencyPage: React.FC<AgencyPageProps> = ({
                   </div>
 
                   <div className="occupancy-mobile-list">
-                    {filteredQuotes.map((qt) => (
-                      <div key={qt.id} className="occupancy-mobile-card">
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="min-w-0">
-                            <span className="font-mono text-[11px] text-sky-300 font-semibold">
-                              {qt.code}
-                            </span>
-                            <div className="text-sm font-semibold text-white truncate">
-                              {qt.clientName}
+                    {filteredQuotes.map((qt) => {
+                      const linkedOp = qt.convertedOperationId
+                        ? summaries.find(
+                            (s) => s.operation.id === qt.convertedOperationId
+                          )?.operation
+                        : undefined;
+                      const canConvert =
+                        !qt.convertedOperationId &&
+                        qt.status !== 'recusada' &&
+                        qt.status !== 'expirada';
+                      return (
+                        <div key={qt.id} className="occupancy-mobile-card">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <span className="font-mono text-[11px] text-sky-300 font-semibold">
+                                {qt.code}
+                              </span>
+                              <div className="text-sm font-semibold text-white truncate">
+                                {qt.clientName}
+                              </div>
+                              <div className="text-xs text-slate-300 truncate">
+                                {qt.destination || qt.description}
+                              </div>
+                              {linkedOp?.status === 'cancelada' && (
+                                <span className="status-badge status-cancelled mt-1">
+                                  <span className="dot" />
+                                  Venda cancelada ({linkedOp.code})
+                                </span>
+                              )}
                             </div>
-                            <div className="text-xs text-slate-300 truncate">
-                              {qt.destination || qt.description}
-                            </div>
+                            <AgencyQuoteStatusLabel status={qt.status} />
                           </div>
-                          <AgencyQuoteStatusLabel status={qt.status} />
-                        </div>
-                        <div className="flex justify-between text-xs font-mono pt-2 border-t border-white/10">
-                          <span className="text-white font-semibold">
-                            {formatBRL(qt.proposedPriceCents)}
-                          </span>
-                          <span className="text-emerald-400">
-                            Lucro {formatBRL(qt.proposedPriceCents - qt.estimatedCostCents)}
-                          </span>
-                        </div>
-                        <div className="flex items-center gap-2 pt-2 border-t border-white/10">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setQuoteModalState({ open: true, editingQuote: qt })
-                            }
-                            className="odyssey-btn-outline h-9 px-3 text-xs flex-1"
-                          >
-                            Revisar
-                          </button>
-                          {!qt.convertedOperationId && qt.status !== 'recusada' && (
+                          <div className="flex justify-between text-xs font-mono pt-2 border-t border-white/10">
+                            <span className="text-white font-semibold">
+                              {formatBRL(qt.proposedPriceCents)}
+                            </span>
+                            <span className="text-emerald-400">
+                              Lucro {formatBRL(qt.proposedPriceCents - qt.estimatedCostCents)}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-2 pt-2 border-t border-white/10">
                             <button
                               type="button"
-                              onClick={() => setConvertState({ open: true, quote: qt })}
-                              className="odyssey-btn-primary h-9 px-3 text-xs flex-1"
+                              onClick={() => handleDuplicateQuote(qt)}
+                              className="odyssey-btn-outline h-9 px-3 text-xs"
                             >
-                              Converter
+                              Duplicar
                             </button>
-                          )}
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setQuoteModalState({ open: true, editingQuote: qt })
+                              }
+                              className="odyssey-btn-outline h-9 px-3 text-xs flex-1"
+                            >
+                              Revisar
+                            </button>
+                            {canConvert && (
+                              <button
+                                type="button"
+                                onClick={() => setConvertState({ open: true, quote: qt })}
+                                className="odyssey-btn-primary h-9 px-3 text-xs flex-1"
+                              >
+                                Converter
+                              </button>
+                            )}
+                          </div>
                         </div>
-                      </div>
-                    ))}
+                      );
+                    })}
 
                     {legacyQuoteOps.map((s) => (
                       <div key={s.operation.id} className="occupancy-mobile-card">
@@ -3196,7 +3338,9 @@ export const AgencyPage: React.FC<AgencyPageProps> = ({
                                   <div className="text-slate-200">
                                     {row.quotesCount} cot. · {row.salesCount} venda(s)
                                   </div>
-                                  <small>{row.excursionExpensesCount} excursão(ões)</small>
+                                  <small>
+                                    {row.excursionsCount} exc. · {row.excursionExpensesCount} desp.
+                                  </small>
                                 </td>
                                 <td className="font-mono text-xs whitespace-nowrap">
                                   <div
@@ -3302,7 +3446,7 @@ export const AgencyPage: React.FC<AgencyPageProps> = ({
 
                             <div className="flex items-center justify-between gap-2 text-xs font-mono pt-2 border-t border-white/10">
                               <span className="text-slate-300">
-                                {row.totalOperationsCount} op.
+                                {row.quotesCount} cot. · {row.salesCount} v. · {row.excursionsCount} exc.
                               </span>
                               <span
                                 className={
@@ -4020,6 +4164,22 @@ export const AgencyPage: React.FC<AgencyPageProps> = ({
         reasonRequired
         onConfirm={handleConfirmCancelInline}
         onCancel={() => setCancellingOp(null)}
+      />
+
+      <ConfirmDialog
+        open={Boolean(lostStageInquiry)}
+        title="Registrar oportunidade como perdida"
+        description={
+          lostStageInquiry
+            ? `Informe o motivo da perda de ${lostStageInquiry.code} (${lostStageInquiry.clientName}) para manter o histórico comercial.`
+            : ''
+        }
+        confirmLabel="Confirmar perda"
+        variant="warning"
+        reasonFieldLabel="Motivo da perda"
+        reasonRequired
+        onConfirm={handleConfirmLostInquiry}
+        onCancel={() => setLostStageInquiry(null)}
       />
     </div>
   );

@@ -30,6 +30,7 @@ import {
   AgencyOperationStatus,
   AgencyPaymentMethod,
   SupplierAppliedTermsSnapshot,
+  SupplierRecoveryStatus,
 } from '../../types/domain';
 import {
   AGENCY_DOCUMENT_KIND_LABELS,
@@ -120,12 +121,21 @@ export const AgencyOperationDetailPanel: React.FC<AgencyOperationDetailPanelProp
   const [reversedPaymentId, setReversedPaymentId] = useState('');
   const [savingClientTx, setSavingClientTx] = useState(false);
 
-  // Bloco 6: Pagamentos ao fornecedor
+  // Bloco 6: Pagamentos / Estornos ao fornecedor & Recuperação
+  const [supTxType, setSupTxType] = useState<'pagamento' | 'estorno'>('pagamento');
+  const [supAllocationId, setSupAllocationId] = useState('');
+  const [reversedSupplierPaymentId, setReversedSupplierPaymentId] = useState('');
+  const [supTxReason, setSupTxReason] = useState('');
   const [supTxAmountCents, setSupTxAmountCents] = useState(0);
   const [supTxDate, setSupTxDate] = useState(todayISO());
   const [supTxMethod, setSupTxMethod] = useState<AgencyPaymentMethod>('pix');
   const [supTxNotes, setSupTxNotes] = useState('');
   const [savingSupTx, setSavingSupTx] = useState(false);
+
+  const [recoveryStatus, setRecoveryStatus] = useState<SupplierRecoveryStatus>('nenhum');
+  const [recoveryCreditCents, setRecoveryCreditCents] = useState(0);
+  const [recoveryNotes, setRecoveryNotes] = useState('');
+  const [savingRecovery, setSavingRecovery] = useState(false);
 
   // Bloco 7: Documentos
   const [docTitle, setDocTitle] = useState('');
@@ -174,6 +184,15 @@ export const AgencyOperationDetailPanel: React.FC<AgencyOperationDetailPanelProp
           (p) => p.availableToRefundCents > 0
         );
         setReversedPaymentId(firstRefundable?.paymentId || '');
+
+        const firstRefundableSup = res.refundableSupplierPayments?.find(
+          (p) => p.availableToRefundCents > 0
+        );
+        setReversedSupplierPaymentId(firstRefundableSup?.paymentId || '');
+        setSupAllocationId('');
+        setRecoveryStatus(op.supplierRefundStatus || 'nenhum');
+        setRecoveryCreditCents(op.supplierCreditCents || 0);
+        setRecoveryNotes(op.supplierRefundNotes || '');
       }
     } finally {
       setLoading(false);
@@ -337,6 +356,14 @@ export const AgencyOperationDetailPanel: React.FC<AgencyOperationDetailPanelProp
 
   const handleSubmitClientTx = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (clientTxType === 'estorno' && !clientTxNotes.trim()) {
+      showToast(
+        'warning',
+        'Motivo / descrição obrigatório',
+        'Informe o motivo ou descrição do estorno ao cliente.'
+      );
+      return;
+    }
     setSavingClientTx(true);
     const res = await defaultAgencyService.addClientPaymentOrRefund({
       operationId: op.id,
@@ -363,9 +390,21 @@ export const AgencyOperationDetailPanel: React.FC<AgencyOperationDetailPanelProp
 
   const handleSubmitSupplierTx = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (supTxType === 'estorno' && !supTxReason.trim() && !supTxNotes.trim()) {
+      showToast(
+        'warning',
+        'Motivo obrigatório',
+        'Informe o motivo do estorno/devolução do fornecedor.'
+      );
+      return;
+    }
     setSavingSupTx(true);
-    const res = await defaultAgencyService.addSupplierPayment({
+    const res = await defaultAgencyService.addSupplierPaymentOrRefund({
       operationId: op.id,
+      type: supTxType,
+      allocationId: supAllocationId || undefined,
+      reversedPaymentId: supTxType === 'estorno' ? reversedSupplierPaymentId : undefined,
+      reason: supTxType === 'estorno' ? supTxReason : undefined,
       amountCents: supTxAmountCents,
       paidDate: supTxDate,
       method: supTxMethod,
@@ -373,12 +412,35 @@ export const AgencyOperationDetailPanel: React.FC<AgencyOperationDetailPanelProp
     });
     setSavingSupTx(false);
     if (res.error) {
-      showToast('error', 'Pagamento não registrado', res.error);
+      showToast('error', 'Lançamento não registrado', res.error);
       return;
     }
     setSupTxAmountCents(0);
     setSupTxNotes('');
-    showToast('success', 'Pagamento ao fornecedor registrado');
+    setSupTxReason('');
+    showToast(
+      'success',
+      supTxType === 'estorno'
+        ? 'Estorno do fornecedor registrado'
+        : 'Pagamento ao fornecedor registrado'
+    );
+    onDataChanged();
+  };
+
+  const handleSaveSupplierRecovery = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingRecovery(true);
+    const res = await defaultAgencyService.updateOperationSupplierRecovery(op.id, {
+      supplierRefundStatus: recoveryStatus,
+      supplierCreditCents: recoveryCreditCents,
+      supplierRefundNotes: recoveryNotes,
+    });
+    setSavingRecovery(false);
+    if (res.error) {
+      showToast('error', 'Erro ao atualizar recuperação', res.error);
+      return;
+    }
+    showToast('success', 'Recuperação junto ao fornecedor atualizada');
     onDataChanged();
   };
 
@@ -652,6 +714,14 @@ export const AgencyOperationDetailPanel: React.FC<AgencyOperationDetailPanelProp
                 {op.clientId ? 'Cliente centralizado' : 'Registro simplificado'}
               </span>
             </div>
+            {op.clientDueDate && (
+              <div>
+                <span className="text-[11px] text-slate-400 block">Vencimento do cliente</span>
+                <span className="font-mono text-slate-200">
+                  {formatDateBR(op.clientDueDate)}
+                </span>
+              </div>
+            )}
           </div>
         </section>
 
@@ -1222,12 +1292,19 @@ export const AgencyOperationDetailPanel: React.FC<AgencyOperationDetailPanelProp
                 </select>
               </div>
               <div>
-                <label className="block text-[11px] text-slate-300 mb-1">Descrição</label>
+                <label className="block text-[11px] text-slate-300 mb-1">
+                  {clientTxType === 'estorno' ? 'Motivo / Descrição *' : 'Descrição'}
+                </label>
                 <input
                   type="text"
+                  required={clientTxType === 'estorno'}
                   value={clientTxNotes}
                   onChange={(e) => setClientTxNotes(e.target.value)}
-                  placeholder="Ex: Sinal 30%, parcela 2/3"
+                  placeholder={
+                    clientTxType === 'estorno'
+                      ? 'Ex: Desistência dentro do prazo'
+                      : 'Ex: Sinal 30%, parcela 2/3'
+                  }
                   className="odyssey-input text-xs"
                 />
               </div>
@@ -1381,27 +1458,177 @@ export const AgencyOperationDetailPanel: React.FC<AgencyOperationDetailPanelProp
           </div>
         </div>
 
-        {op.isSale && op.status !== 'cancelada' && (
+        {summary.supplierAllocationSummaries &&
+          summary.supplierAllocationSummaries.length > 0 && (
+            <div className="rounded-xl border border-white/10 bg-white/[0.025] p-3.5 space-y-2.5">
+              <div className="text-xs font-semibold text-sky-300">
+                Rateio multi-fornecedor ({summary.supplierAllocationSummaries.length})
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                {summary.supplierAllocationSummaries.map((allocSum) => {
+                  const alloc = allocSum.allocation;
+                  return (
+                    <div
+                      key={alloc.id}
+                      className="rounded-xl border border-white/10 bg-slate-950/45 p-3 space-y-1.5 text-xs"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="font-semibold text-white truncate">
+                            {alloc.title}
+                          </div>
+                          <div className="text-[11px] text-slate-400 truncate">
+                            {alloc.supplierName}
+                            {alloc.dueDate ? ` · Venc. ${formatDateBR(alloc.dueDate)}` : ''}
+                          </div>
+                        </div>
+                        {allocSum.isOverdue && (
+                          <span className="status-badge status-cancelled shrink-0">
+                            <span className="dot" />
+                            Vencido
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex items-center justify-between gap-2 font-mono text-[11px] pt-1 border-t border-white/10">
+                        <span className="text-slate-300">
+                          Contr. {formatBRL(alloc.contractedCostCents)}
+                        </span>
+                        <span className="text-emerald-400">
+                          Pago {formatBRL(allocSum.netPaidCents)}
+                        </span>
+                        <span
+                          className={
+                            allocSum.pendingBalanceCents > 0
+                              ? 'text-amber-300 font-semibold'
+                              : 'text-slate-400'
+                          }
+                        >
+                          Pend. {formatBRL(allocSum.pendingBalanceCents)}
+                        </span>
+                      </div>
+                      {op.isSale &&
+                        op.status !== 'cancelada' &&
+                        allocSum.pendingBalanceCents > 0 && (
+                          <div className="flex justify-end pt-1">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSupTxType('pagamento');
+                                setSupAllocationId(alloc.id);
+                                setSupTxAmountCents(allocSum.pendingBalanceCents);
+                              }}
+                              className="text-[11px] font-medium text-sky-300 hover:text-sky-200 underline"
+                            >
+                              Pagar este fornecedor ({formatBRL(allocSum.pendingBalanceCents)})
+                            </button>
+                          </div>
+                        )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+        {op.isSale && (op.status !== 'cancelada' || summary.supplierPaidCents > 0) && (
           <form
             onSubmit={handleSubmitSupplierTx}
             className="rounded-xl border border-white/10 bg-white/[0.025] p-3.5 space-y-3"
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs font-medium text-slate-200">
-                Registrar pagamento ao fornecedor
-              </span>
-              {summary.supplierPendingBalanceCents > 0 && (
+              <div className="view-tabs">
+                {op.status !== 'cancelada' && (
+                  <button
+                    type="button"
+                    aria-pressed={supTxType === 'pagamento'}
+                    onClick={() => setSupTxType('pagamento')}
+                  >
+                    Registrar pagamento
+                  </button>
+                )}
                 <button
                   type="button"
-                  onClick={() =>
-                    setSupTxAmountCents(summary.supplierPendingBalanceCents)
-                  }
-                  className="text-[11px] font-medium text-sky-300 hover:text-sky-200"
+                  aria-pressed={supTxType === 'estorno'}
+                  onClick={() => setSupTxType('estorno')}
                 >
-                  Pagar saldo total ({formatBRL(summary.supplierPendingBalanceCents)})
+                  Estorno do fornecedor
                 </button>
-              )}
+              </div>
+              {supTxType === 'pagamento' &&
+                op.status !== 'cancelada' &&
+                summary.supplierPendingBalanceCents > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSupAllocationId('');
+                      setSupTxAmountCents(summary.supplierPendingBalanceCents);
+                    }}
+                    className="text-[11px] font-medium text-sky-300 hover:text-sky-200"
+                  >
+                    Pagar saldo total ({formatBRL(summary.supplierPendingBalanceCents)})
+                  </button>
+                )}
             </div>
+
+            {summary.supplierAllocationSummaries &&
+              summary.supplierAllocationSummaries.length > 0 && (
+                <div>
+                  <label className="block text-[11px] text-slate-300 mb-1">
+                    Item / fornecedor do rateio (opcional)
+                  </label>
+                  <select
+                    value={supAllocationId}
+                    onChange={(e) => setSupAllocationId(e.target.value)}
+                    className="odyssey-select text-xs"
+                  >
+                    <option value="">Geral da operação</option>
+                    {summary.supplierAllocationSummaries.map((aSum) => (
+                      <option key={aSum.allocation.id} value={aSum.allocation.id}>
+                        {aSum.allocation.title} — {aSum.allocation.supplierName} (Pend.{' '}
+                        {formatBRL(aSum.pendingBalanceCents)})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+            {supTxType === 'estorno' && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-[11px] text-slate-300 mb-1">
+                    Pagamento original ao fornecedor
+                  </label>
+                  <select
+                    value={reversedSupplierPaymentId}
+                    onChange={(e) => setReversedSupplierPaymentId(e.target.value)}
+                    className="odyssey-select text-xs"
+                  >
+                    <option value="">Selecionar pagamento...</option>
+                    {(summary.refundableSupplierPayments || [])
+                      .filter((p) => p.availableToRefundCents > 0)
+                      .map((p) => (
+                        <option key={p.paymentId} value={p.paymentId}>
+                          {formatDateBR(p.paidDate)} · {AGENCY_PAYMENT_METHOD_LABELS[p.method]} · Disponível{' '}
+                          {formatBRL(p.availableToRefundCents)}
+                        </option>
+                      ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] text-slate-300 mb-1">
+                    Motivo do estorno <span className="text-red-400">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={supTxReason}
+                    onChange={(e) => setSupTxReason(e.target.value)}
+                    placeholder="Ex: Reembolso de hotel/tarifa cancelada"
+                    className="odyssey-input text-xs"
+                  />
+                </div>
+              </div>
+            )}
 
             <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
               <div>
@@ -1437,7 +1664,9 @@ export const AgencyOperationDetailPanel: React.FC<AgencyOperationDetailPanelProp
                 </select>
               </div>
               <div>
-                <label className="block text-[11px] text-slate-300 mb-1">Observação</label>
+                <label className="block text-[11px] text-slate-300 mb-1">
+                  {supTxType === 'estorno' ? 'Observação do estorno' : 'Observação'}
+                </label>
                 <input
                   type="text"
                   value={supTxNotes}
@@ -1455,7 +1684,79 @@ export const AgencyOperationDetailPanel: React.FC<AgencyOperationDetailPanelProp
                 className="odyssey-btn-primary h-9 px-4 text-xs"
               >
                 <CheckCircle2 className="w-3.5 h-3.5" />
-                {savingSupTx ? 'Registrando...' : 'Registrar pagamento'}
+                {savingSupTx
+                  ? 'Registrando...'
+                  : supTxType === 'estorno'
+                    ? 'Registrar estorno do fornecedor'
+                    : 'Registrar pagamento'}
+              </button>
+            </div>
+          </form>
+        )}
+
+        {op.status === 'cancelada' && (summary.supplierGrossPaidCents || summary.supplierPaidCents) > 0 && (
+          <form
+            onSubmit={handleSaveSupplierRecovery}
+            className="rounded-xl border border-amber-400/25 bg-amber-500/[0.05] p-3.5 space-y-3"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-amber-200">
+                Recuperação junto ao fornecedor (venda cancelada)
+              </span>
+              {summary.cancelledImpactCents !== undefined && (
+                <span className="font-mono text-xs text-red-300">
+                  Prejuízo não recuperado: {formatBRL(summary.cancelledImpactCents)}
+                </span>
+              )}
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <div>
+                <label className="block text-[11px] text-slate-300 mb-1">
+                  Situação da recuperação
+                </label>
+                <select
+                  value={recoveryStatus}
+                  onChange={(e) =>
+                    setRecoveryStatus(e.target.value as SupplierRecoveryStatus)
+                  }
+                  className="odyssey-select text-xs"
+                >
+                  <option value="nenhum">Sem recuperação registrada</option>
+                  <option value="solicitado">Solicitado ao fornecedor</option>
+                  <option value="parcial">Recuperação parcial</option>
+                  <option value="integral">Recuperação integral</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-[11px] text-slate-300 mb-1">
+                  Crédito futuro retido (sem devolução em dinheiro)
+                </label>
+                <MoneyInput
+                  valueCents={recoveryCreditCents}
+                  onChangeCents={setRecoveryCreditCents}
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] text-slate-300 mb-1">
+                  Observações da tratativa
+                </label>
+                <input
+                  type="text"
+                  value={recoveryNotes}
+                  onChange={(e) => setRecoveryNotes(e.target.value)}
+                  placeholder="Protocolo, prazo de crédito..."
+                  className="odyssey-input text-xs"
+                />
+              </div>
+            </div>
+            <div className="flex justify-end">
+              <button
+                type="submit"
+                disabled={savingRecovery}
+                className="odyssey-btn-outline h-8 px-3.5 text-xs text-amber-200"
+              >
+                <Save className="w-3.5 h-3.5" />
+                {savingRecovery ? 'Salvando...' : 'Salvar recuperação'}
               </button>
             </div>
           </form>
@@ -1467,42 +1768,75 @@ export const AgencyOperationDetailPanel: React.FC<AgencyOperationDetailPanelProp
               <thead>
                 <tr>
                   <th>Data</th>
+                  <th>Tipo</th>
                   <th>Forma</th>
                   <th>Observação</th>
-                  <th className="text-right">Valor pago</th>
+                  <th className="text-right">Valor</th>
                 </tr>
               </thead>
               <tbody>
-                {summary.supplierPayments.map((sp) => (
-                  <tr key={sp.id}>
-                    <td className="font-mono">{formatDateBR(sp.paidDate)}</td>
-                    <td>{AGENCY_PAYMENT_METHOD_LABELS[sp.method]}</td>
-                    <td className="text-slate-300">{sp.notes || '—'}</td>
-                    <td className="text-right font-mono font-semibold text-sky-300">
-                      {formatBRL(sp.amountCents)}
-                    </td>
-                  </tr>
-                ))}
+                {summary.supplierPayments.map((sp) => {
+                  const isRefund = sp.type === 'estorno';
+                  const allocTitle = sp.allocationId
+                    ? op.supplierAllocations?.find((a) => a.id === sp.allocationId)?.supplierName
+                    : undefined;
+                  return (
+                    <tr key={sp.id}>
+                      <td className="font-mono">{formatDateBR(sp.paidDate)}</td>
+                      <td>
+                        {isRefund ? (
+                          <span className="text-amber-300 font-medium flex items-center gap-1">
+                            <RotateCcw className="w-3 h-3" />
+                            Estorno
+                          </span>
+                        ) : (
+                          <span className="text-sky-300 font-medium">Pagamento</span>
+                        )}
+                      </td>
+                      <td>{AGENCY_PAYMENT_METHOD_LABELS[sp.method]}</td>
+                      <td className="text-slate-300">
+                        {[allocTitle, sp.reason, sp.notes].filter(Boolean).join(' · ') || '—'}
+                      </td>
+                      <td
+                        className={`text-right font-mono font-semibold ${
+                          isRefund ? 'text-amber-300' : 'text-sky-300'
+                        }`}
+                      >
+                        {isRefund ? '−' : '+'}
+                        {formatBRL(sp.amountCents)}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
 
             <div className="occupancy-mobile-list">
-              {summary.supplierPayments.map((sp) => (
-                <div key={sp.id} className="occupancy-mobile-card">
-                  <div className="flex items-center justify-between gap-2 text-xs">
-                    <span className="font-medium text-white">
-                      {AGENCY_PAYMENT_METHOD_LABELS[sp.method]}
-                    </span>
-                    <span className="font-mono font-semibold text-sky-300">
-                      {formatBRL(sp.amountCents)}
-                    </span>
+              {summary.supplierPayments.map((sp) => {
+                const isRefund = sp.type === 'estorno';
+                return (
+                  <div key={sp.id} className="occupancy-mobile-card">
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <span className="font-medium text-white">
+                        {isRefund ? 'Estorno fornecedor' : 'Pagamento'} ·{' '}
+                        {AGENCY_PAYMENT_METHOD_LABELS[sp.method]}
+                      </span>
+                      <span
+                        className={`font-mono font-semibold ${
+                          isRefund ? 'text-amber-300' : 'text-sky-300'
+                        }`}
+                      >
+                        {isRefund ? '−' : '+'}
+                        {formatBRL(sp.amountCents)}
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-slate-400 flex justify-between">
+                      <span>{[sp.reason, sp.notes].filter(Boolean).join(' · ') || 'Sem observação'}</span>
+                      <span className="font-mono">{formatDateBR(sp.paidDate)}</span>
+                    </div>
                   </div>
-                  <div className="text-[11px] text-slate-400 flex justify-between">
-                    <span>{sp.notes || 'Sem observação'}</span>
-                    <span className="font-mono">{formatDateBR(sp.paidDate)}</span>
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </>
         )}

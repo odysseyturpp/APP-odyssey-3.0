@@ -382,7 +382,10 @@ export const SupplierProfilePanel: React.FC<SupplierProfilePanelProps> = ({
           <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3">
             <span className="text-[11px] text-slate-400 block">Vendas / Excursões</span>
             <span className="font-mono text-base font-semibold text-sky-300 tabular-nums">
-              {profile.totals.salesCount} / {profile.totals.excursionExpensesCount}
+              {profile.totals.salesCount} / {profile.totals.excursionsCount} exc.
+            </span>
+            <span className="text-[10.5px] text-slate-400 block mt-0.5 tabular-nums">
+              {profile.totals.excursionExpensesCount} lançamento(s) de despesa
             </span>
           </div>
           <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3">
@@ -1122,36 +1125,53 @@ export const SupplierProfilePanel: React.FC<SupplierProfilePanelProps> = ({
             </p>
           ) : (
             <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
-              {profile.financialHistory.map((item) => (
-                <div
-                  key={item.id}
-                  className="rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2.5 flex items-center justify-between gap-3 text-xs"
-                >
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2">
-                      <CreditCard className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                      <span className="font-medium text-white truncate">
-                        {item.referenceTitle}
-                      </span>
+              {profile.financialHistory.map((item) => {
+                const isRefund = item.type === 'estorno';
+                return (
+                  <div
+                    key={item.id}
+                    className="rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2.5 flex items-center justify-between gap-3 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <CreditCard
+                          className={`w-3.5 h-3.5 shrink-0 ${
+                            isRefund ? 'text-amber-300' : 'text-emerald-400'
+                          }`}
+                        />
+                        <span className="font-medium text-white truncate">
+                          {item.referenceTitle}
+                        </span>
+                        {isRefund && (
+                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-400/30 text-amber-200">
+                            Estorno do fornecedor
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[11px] text-slate-400 flex items-center gap-2 mt-0.5">
+                        <span className="font-mono flex items-center gap-1">
+                          <Calendar className="w-3 h-3" />
+                          {formatDateBR(item.paidDate)}
+                        </span>
+                        <span>
+                          {AGENCY_PAYMENT_METHOD_LABELS[
+                            item.method as keyof typeof AGENCY_PAYMENT_METHOD_LABELS
+                          ] || item.method}
+                        </span>
+                        {item.notes && <span className="truncate">· {item.notes}</span>}
+                      </div>
                     </div>
-                    <div className="text-[11px] text-slate-400 flex items-center gap-2 mt-0.5">
-                      <span className="font-mono flex items-center gap-1">
-                        <Calendar className="w-3 h-3" />
-                        {formatDateBR(item.paidDate)}
-                      </span>
-                      <span>
-                        {AGENCY_PAYMENT_METHOD_LABELS[
-                          item.method as keyof typeof AGENCY_PAYMENT_METHOD_LABELS
-                        ] || item.method}
-                      </span>
-                      {item.notes && <span className="truncate">· {item.notes}</span>}
-                    </div>
+                    <span
+                      className={`font-mono font-semibold shrink-0 ${
+                        isRefund ? 'text-amber-300' : 'text-emerald-400'
+                      }`}
+                    >
+                      {isRefund ? '−' : ''}
+                      {formatBRL(item.amountCents)}
+                    </span>
                   </div>
-                  <span className="font-mono font-semibold text-emerald-400 shrink-0">
-                    {formatBRL(item.amountCents)}
-                  </span>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </section>

@@ -72,6 +72,8 @@ export const AgencyInquiryModal: React.FC<AgencyInquiryModalProps> = ({
   const [travelersCount, setTravelersCount] = useState(1);
   const [assignedTo, setAssignedTo] = useState('');
   const [stage, setStage] = useState<AgencyFunnelStage>(initialStage);
+  const [lossReason, setLossReason] = useState('');
+  const [lossNotes, setLossNotes] = useState('');
   const [description, setDescription] = useState('');
 
   // Follow-up opcional
@@ -117,6 +119,8 @@ export const AgencyInquiryModal: React.FC<AgencyInquiryModalProps> = ({
       setTravelersCount(editingInquiry.travelersCount || 1);
       setAssignedTo(editingInquiry.assignedTo);
       setStage(editingInquiry.stage);
+      setLossReason(editingInquiry.lossReason || '');
+      setLossNotes(editingInquiry.lossNotes || '');
       setDescription(editingInquiry.description);
 
       const pendingFup =
@@ -142,6 +146,8 @@ export const AgencyInquiryModal: React.FC<AgencyInquiryModalProps> = ({
       setTravelersCount(1);
       setAssignedTo('');
       setStage(initialStage);
+      setLossReason('');
+      setLossNotes('');
       setDescription('');
       setScheduleFollowUp(false);
       setFollowUpDate('');
@@ -158,6 +164,7 @@ export const AgencyInquiryModal: React.FC<AgencyInquiryModalProps> = ({
     return clients
       .filter((c) => {
         if (c.fullName.toLowerCase().includes(q)) return true;
+        if (c.email.toLowerCase().includes(q)) return true;
         if (qDigits && c.cpf.includes(qDigits)) return true;
         if (qDigits && normalizeCPF(c.whatsapp).includes(qDigits)) return true;
         return false;
@@ -198,6 +205,8 @@ export const AgencyInquiryModal: React.FC<AgencyInquiryModalProps> = ({
       assignedTo,
       description,
       stage,
+      lossReason: stage === 'perdida' ? lossReason : undefined,
+      lossNotes: stage === 'perdida' ? lossNotes : undefined,
       nextFollowUp:
         scheduleFollowUp && followUpDate
           ? {
@@ -420,6 +429,38 @@ export const AgencyInquiryModal: React.FC<AgencyInquiryModalProps> = ({
                 </select>
               </div>
             </div>
+
+            {stage === 'perdida' && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-xl border border-red-400/25 bg-red-500/[0.06] p-3">
+                <div>
+                  <label className="block text-[11px] font-medium text-red-200 mb-1">
+                    Motivo da perda <span className="text-red-400">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    value={lossReason}
+                    onChange={(e) => setLossReason(e.target.value)}
+                    placeholder="Ex: Preço acima do orçamento, fechou com concorrente..."
+                    className="odyssey-input text-xs"
+                  />
+                  {errors.lossReason && (
+                    <p className="text-[11px] text-red-400 mt-1">{errors.lossReason}</p>
+                  )}
+                </div>
+                <div>
+                  <label className="block text-[11px] font-medium text-slate-300 mb-1">
+                    Detalhes da perda (opcional)
+                  </label>
+                  <input
+                    type="text"
+                    value={lossNotes}
+                    onChange={(e) => setLossNotes(e.target.value)}
+                    placeholder="Observações para recontato futuro"
+                    className="odyssey-input text-xs"
+                  />
+                </div>
+              </div>
+            )}
 
             <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
               <div className="sm:col-span-2">

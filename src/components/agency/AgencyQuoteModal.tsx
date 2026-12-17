@@ -20,7 +20,7 @@ import {
   AGENCY_PRODUCTS,
   AGENCY_QUOTE_STATUSES,
 } from '../../domain/agencyEngine';
-import { formatDateBR } from '../../domain/dates';
+import { formatDateBR, todayISO } from '../../domain/dates';
 import { formatBRL } from '../../domain/money';
 import { formatCPF, normalizeCPF } from '../../domain/rules';
 import {
@@ -192,6 +192,7 @@ export const AgencyQuoteModal: React.FC<AgencyQuoteModalProps> = ({
     return clients
       .filter((c) => {
         if (c.fullName.toLowerCase().includes(q)) return true;
+        if (c.email.toLowerCase().includes(q)) return true;
         if (qDigits && c.cpf.includes(qDigits)) return true;
         if (qDigits && normalizeCPF(c.whatsapp).includes(qDigits)) return true;
         return false;
@@ -316,6 +317,12 @@ export const AgencyQuoteModal: React.FC<AgencyQuoteModalProps> = ({
           {errors.general && (
             <div className="rounded-lg bg-red-500/15 border border-red-400/30 text-red-200 text-xs px-3 py-2">
               {errors.general}
+            </div>
+          )}
+
+          {(status === 'expirada' || (Boolean(validUntil) && validUntil < todayISO())) && (
+            <div className="rounded-lg bg-amber-500/15 border border-amber-400/30 text-amber-200 text-xs px-3 py-2">
+              Atenção: esta cotação está com validade vencida ou expirada. Atualize a data de validade e o status antes de converter em venda, ou duplique a proposta na lista de cotações.
             </div>
           )}
 
@@ -731,7 +738,10 @@ export const AgencyQuoteModal: React.FC<AgencyQuoteModalProps> = ({
 
         <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-2 px-4 py-3.5 sm:px-6 border-t border-white/10 bg-slate-950/60 shrink-0 pb-[calc(0.875rem+env(safe-area-inset-bottom,0px))] sm:pb-3.5">
           {onConvertToSale &&
-          (!editingQuote || (!editingQuote.convertedOperationId && editingQuote.status !== 'recusada')) ? (
+          (!editingQuote ||
+            (!editingQuote.convertedOperationId &&
+              editingQuote.status !== 'recusada' &&
+              editingQuote.status !== 'expirada')) ? (
             <button
               type="button"
               disabled={saving}

@@ -6,6 +6,7 @@ import {
   DirectPaymentStatus,
   DirectRefundablePayment,
   ExcursionClosingSummary,
+  RefundableSupplierPayment,
   SupplierExpense,
   SupplierExpenseStatus,
   SupplierExpenseSummary,
@@ -219,14 +220,55 @@ export function validateDirectPassengerInput(params: {
   };
 }
 
+export function findActiveCpfConflictInExcursion(params: {
+  cpf: string;
+  directPassengers: DirectPassenger[];
+  reservations: import('../types/domain').Reservation[];
+  participants: import('../types/domain').Participant[];
+  ignoreDirectPassengerId?: string;
+  ignoreParticipantId?: string;
+  ignoreReservationId?: string;
+}): { conflictName: string; source: 'passageiro_direto' | 'reserva' } | null {
+  const digits = normalizeCPF(params.cpf);
+  if (!digits) return null;
+
+  const dpConflict = params.directPassengers.find(
+    (p) =>
+      !p.deletedAt &&
+      p.id !== params.ignoreDirectPassengerId &&
+      p.blockStatus !== 'cancelado' &&
+      normalizeCPF(p.cpf) === digits
+  );
+  if (dpConflict) {
+    return { conflictName: dpConflict.fullName, source: 'passageiro_direto' };
+  }
+
+  const resById = new Map(params.reservations.map((r) => [r.id, r]));
+  const partConflict = params.participants.find((part) => {
+    if (part.id === params.ignoreParticipantId) return false;
+    if (params.ignoreReservationId && part.reservationId === params.ignoreReservationId) {
+      return false;
+    }
+    const res = resById.get(part.reservationId);
+    if (!res || res.status === 'cancelada') return false;
+    return normalizeCPF(part.cpf) === digits;
+  });
+  if (partConflict) {
+    return { conflictName: partConflict.fullName, source: 'reserva' };
+  }
+
+  return null;
+}
+
 export function validateDirectPassengerPayment(params: {
   summary: DirectPassengerSummary;
   type: 'pagamento' | 'estorno';
   amountCents: number;
   date: string;
   reversedPaymentId?: string;
+  notes?: string;
 }): { valid: boolean; error?: string } {
-  const { summary, type, amountCents, date, reversedPaymentId } = params;
+  const { summary, type, amountCents, date, reversedPaymentId, notes } = params;
   if (!Number.isInteger(amountCents) || amountCents <= 0) {
     return { valid: false, error: 'O valor deve ser maior que zero.' };
   }
@@ -256,6 +298,12 @@ export function validateDirectPassengerPayment(params: {
       };
     }
   } else {
+    if (!(notes || '').trim()) {
+      return {
+        valid: false,
+        error: 'Informe o motivo do estorno para registro de auditoria.',
+      };
+    }
     if (!reversedPaymentId) {
       return {
         valid: false,
@@ -307,10 +355,64 @@ export function computeSupplierExpenseSummary(
     .sort((a, b) => `${a.paidDate}_${a.createdAt}`.localeCompare(`${b.paidDate}_${b.createdAt}`));
 
   const contractedAmountCents = nonNegativeCents(expense.contractedAmountCents);
-  const totalPaidCents = payments.reduce(
-    (sum, p) => sum + nonNegativeCents(p.amountCents),
-    0
-  );
+
+  let grossPaidCents = 0;
+  let totalRefundedCents = 0;
+  const refundedByPaymentId = new Map<string, number>();
+
+  for (const p of payments) {
+    const amt = nonNegativeCents(p.amountCents);
+    if (p.type === 'estorno') {
+      totalRefundedCents += amt;
+      if (p.reversedPaymentId) {
+        refundedByPaymentId.set(
+          p.reversedPaymentId,
+          (refundedByPaymentId.get(p.reversedPaymentId) ?? 0) + amt
+        );
+      }
+    } else {
+      grossPaidCents += amt;
+    }
+  }
+
+  const totalPaidCents = Math.max(0, grossPaidCents - totalRefundedCents);
+
+  const refundablePayments: RefundableSupplierPayment[] = payments
+    .filter((p) => p.type !== 'estorno')
+    .map((p) => {
+      const refundedAmountCents = refundedByPaymentId.get(p.id) ?? 0;
+      const availableToRefundCents = Math.max(
+        0,
+        nonNegativeCents(p.amountCents) - refundedAmountCents
+      );
+      return {
+        paymentId: p.id,
+        paidDate: p.paidDate,
+        method: p.method,
+        notes: p.notes,
+        originalAmountCents: nonNegativeCents(p.amountCents),
+        refundedAmountCents,
+        availableToRefundCents,
+      };
+    });
+
+  if (expense.cancelledAt) {
+    return {
+      expense,
+      contractedAmountCents,
+      totalPaidCents,
+      grossPaidCents,
+      totalRefundedCents,
+      remainingBalanceCents: 0,
+      nextDueDate: expense.dueDate,
+      status: 'cancelado',
+      isOverdue: false,
+      isDueSoon: false,
+      payments,
+      refundablePayments,
+    };
+  }
+
   const remainingBalanceCents = Math.max(0, contractedAmountCents - totalPaidCents);
 
   // Determina proximo vencimento considerando parcelas quando cadastradas
@@ -358,13 +460,101 @@ export function computeSupplierExpenseSummary(
     expense,
     contractedAmountCents,
     totalPaidCents,
+    grossPaidCents,
+    totalRefundedCents,
     remainingBalanceCents,
     nextDueDate,
     status,
     isOverdue,
     isDueSoon,
     payments,
+    refundablePayments,
   };
+}
+
+export function validateSupplierExpensePaymentOrRefund(params: {
+  summary: SupplierExpenseSummary;
+  type: 'pagamento' | 'estorno';
+  amountCents: number;
+  paidDate: string;
+  reversedPaymentId?: string;
+  reason?: string;
+  notes?: string;
+}): { valid: boolean; error?: string } {
+  const { summary, type, amountCents, paidDate, reversedPaymentId, reason, notes } = params;
+  if (!Number.isInteger(amountCents) || amountCents <= 0) {
+    return {
+      valid: false,
+      error:
+        type === 'estorno'
+          ? 'O valor do estorno/devolução deve ser maior que zero.'
+          : 'O valor pago deve ser maior que zero.',
+    };
+  }
+  if (!isValidISODate(paidDate)) {
+    return { valid: false, error: 'Informe uma data válida.' };
+  }
+
+  if (type === 'pagamento') {
+    if (summary.expense.cancelledAt) {
+      return {
+        valid: false,
+        error: 'Despesa cancelada não aceita novos pagamentos ao fornecedor.',
+      };
+    }
+    if (summary.remainingBalanceCents <= 0) {
+      return { valid: false, error: 'Esta despesa já está integralmente paga.' };
+    }
+    if (amountCents > summary.remainingBalanceCents) {
+      return {
+        valid: false,
+        error:
+          'O valor informado ultrapassa o saldo pendente da despesa. Ajuste o valor contratado se houve acréscimo.',
+      };
+    }
+  } else {
+    if (!(reason || notes || '').trim()) {
+      return {
+        valid: false,
+        error: 'Informe o motivo da devolução/estorno do fornecedor.',
+      };
+    }
+    if (!reversedPaymentId) {
+      return {
+        valid: false,
+        error: 'Selecione o pagamento original do fornecedor a ser estornado.',
+      };
+    }
+    const target = (summary.refundablePayments ?? []).find(
+      (p) => p.paymentId === reversedPaymentId
+    );
+    if (!target) {
+      return {
+        valid: false,
+        error: 'Pagamento original não encontrado nesta despesa.',
+      };
+    }
+    if (target.availableToRefundCents <= 0) {
+      return {
+        valid: false,
+        error: 'Este pagamento já foi integralmente estornado.',
+      };
+    }
+    if (amountCents > target.availableToRefundCents) {
+      return {
+        valid: false,
+        error: 'O valor do estorno excede o saldo disponível daquele pagamento.',
+      };
+    }
+    if (amountCents > summary.totalPaidCents) {
+      return {
+        valid: false,
+        error: 'O estorno excede o total líquido já pago ao fornecedor.',
+      };
+    }
+  }
+
+  return { valid: true };
 }
 
 /**
@@ -439,11 +629,20 @@ export function computeExcursionClosing(params: {
   let dueSoonExpensesCount = 0;
 
   for (const exp of supplierSummaries) {
-    expensesContractedCents += exp.contractedAmountCents;
-    expensesPaidCents += exp.totalPaidCents;
-    expensesPendingCents += exp.remainingBalanceCents;
-    if (exp.isOverdue) overdueExpensesCount++;
-    else if (exp.isDueSoon) dueSoonExpensesCount++;
+    if (exp.expense.cancelledAt) {
+      const unrecoveredPaid = Math.max(
+        0,
+        exp.totalPaidCents - nonNegativeCents(exp.expense.supplierCreditCents ?? 0)
+      );
+      expensesContractedCents += unrecoveredPaid;
+      expensesPaidCents += exp.totalPaidCents;
+    } else {
+      expensesContractedCents += exp.contractedAmountCents;
+      expensesPaidCents += exp.totalPaidCents;
+      expensesPendingCents += exp.remainingBalanceCents;
+      if (exp.isOverdue) overdueExpensesCount++;
+      else if (exp.isDueSoon) dueSoonExpensesCount++;
+    }
   }
 
   const consolidatedRevenueCents = directContractedCents + caravanasNetTotalCents;

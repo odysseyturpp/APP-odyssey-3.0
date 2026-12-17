@@ -14,6 +14,9 @@ import { generateId } from '../repositories/localStorageDb';
 import { isValidISODate, todayISO } from '../domain/dates';
 import { formatBRL } from '../domain/money';
 import {
+  computeDirectPassengerSummary,
+} from '../domain/closingEngine';
+import {
   computeConsolidatedFinanceReport,
   computeManualFinanceEntrySummary,
   ConsolidatedFinanceReport,
@@ -22,8 +25,10 @@ import {
   ConsolidatedRevenueItem,
   FinanceOriginFilter,
 } from '../domain/financeEngine';
+import { computeParticipantFinancialSummary } from '../domain/rules';
 import { AgencyService } from './agencyService';
 import { ExcursionManagementService } from './excursionManagementService';
+import { ReservationService } from './reservationService';
 
 export interface SaveManualFinanceEntryInput {
   id?: string;
@@ -83,11 +88,13 @@ export class FinanceService {
   private repos: RepositoryContainer;
   private agencyService: AgencyService;
   private excursionMgmtService: ExcursionManagementService;
+  private reservationService: ReservationService;
 
   constructor(repos: RepositoryContainer = defaultRepositories) {
     this.repos = repos;
     this.agencyService = new AgencyService(repos);
     this.excursionMgmtService = new ExcursionManagementService(repos);
+    this.reservationService = new ReservationService(repos);
   }
 
   async getConsolidatedReport(filters?: {
@@ -103,6 +110,9 @@ export class FinanceService {
       caravanasTransfers,
       supplierExpenses,
       supplierPayments,
+      reservations,
+      participants,
+      payments,
       agencyOperations,
       agencyClientPayments,
       agencySupplierPayments,
@@ -115,6 +125,9 @@ export class FinanceService {
       this.repos.caravanasTransfers.getAll(),
       this.repos.supplierExpenses.getAllExpenses(),
       this.repos.supplierExpenses.getAllPayments(),
+      this.repos.reservations.getAllReservations(),
+      this.repos.reservations.getAllParticipants(),
+      this.repos.payments.getAll(),
       this.repos.agency.getAllOperations(),
       this.repos.agency.getAllClientPayments(),
       this.repos.agency.getAllSupplierPayments(),
@@ -129,6 +142,9 @@ export class FinanceService {
       caravanasTransfers,
       supplierExpenses,
       supplierPayments,
+      reservations,
+      participants,
+      payments,
       agencyOperations,
       agencyClientPayments,
       agencySupplierPayments,
@@ -384,9 +400,139 @@ export class FinanceService {
     notes: string;
   }): Promise<{ ok: boolean; error?: string }> {
     const { item, amountCents, date, method, notes } = params;
+
+    const isClientRefund =
+      item.payableKind === 'devolucao_cliente' ||
+      item.id.startsWith('ag_ref_') ||
+      item.id.startsWith('exc_dref_') ||
+      item.id.startsWith('exc_pref_');
+
+    if (isClientRefund) {
+      const cleanNotes = notes.trim();
+      if (!cleanNotes) {
+        return { ok: false, error: 'Informe o motivo da devolução/estorno ao cliente.' };
+      }
+      if (!Number.isInteger(amountCents) || amountCents <= 0) {
+        return { ok: false, error: 'Informe um valor válido maior que zero para devolução.' };
+      }
+
+      if (item.sourceRef.module === 'agencia') {
+        const opSummary = await this.agencyService.getOperationSummary(item.sourceRef.recordId);
+        if (!opSummary) {
+          return { ok: false, error: 'Operação de origem não encontrada.' };
+        }
+        if (amountCents > opSummary.clientPendingRefundCents) {
+          return {
+            ok: false,
+            error: `O valor excede a devolução pendente (${formatBRL(opSummary.clientPendingRefundCents)}).`,
+          };
+        }
+        let remaining = amountCents;
+        const eligible = opSummary.refundableClientPayments.filter(
+          (p) => p.availableToRefundCents > 0
+        );
+        for (const src of eligible) {
+          if (remaining <= 0) break;
+          const chunk = Math.min(remaining, src.availableToRefundCents);
+          const res = await this.agencyService.addClientPaymentOrRefund({
+            operationId: item.sourceRef.recordId,
+            type: 'estorno',
+            amountCents: chunk,
+            date,
+            method: mapMethodToAgency(method),
+            notes: cleanNotes,
+            reversedPaymentId: src.paymentId,
+          });
+          if (res.error) return { ok: false, error: res.error };
+          remaining -= chunk;
+        }
+        return remaining === 0
+          ? { ok: true }
+          : { ok: false, error: 'Saldo insuficiente nos recebimentos originais para estorno.' };
+      }
+
+      if (item.sourceRef.module === 'excursoes') {
+        const targetId = item.sourceRef.secondaryId;
+        if (!targetId) {
+          return { ok: false, error: 'Passageiro de origem não identificado.' };
+        }
+        if (item.id.startsWith('exc_pref_')) {
+          const part = await this.repos.reservations.getParticipantById(targetId);
+          const res = part ? await this.repos.reservations.getReservationById(part.reservationId) : null;
+          if (!part || !res) {
+            return { ok: false, error: 'Participante ou reserva não encontrada.' };
+          }
+          const partPays = await this.repos.payments.getByParticipantId(part.id);
+          const partSum = computeParticipantFinancialSummary(part, res, partPays);
+          if (amountCents > partSum.pendingRefundCents) {
+            return {
+              ok: false,
+              error: `O valor excede a devolução pendente (${formatBRL(partSum.pendingRefundCents)}).`,
+            };
+          }
+          let remaining = amountCents;
+          const eligible = partSum.refundablePayments.filter((p) => p.availableToRefundCents > 0);
+          for (const src of eligible) {
+            if (remaining <= 0) break;
+            const chunk = Math.min(remaining, src.availableToRefundCents);
+            const resRefund = await this.reservationService.addPaymentOrRefund({
+              participantId: part.id,
+              type: 'estorno',
+              amountCents: chunk,
+              date,
+              method,
+              description: cleanNotes,
+              notes: cleanNotes,
+              reversedTransactionId: src.transactionId,
+            });
+            if (resRefund.error) return { ok: false, error: resRefund.error };
+            remaining -= chunk;
+          }
+          return remaining === 0
+            ? { ok: true }
+            : { ok: false, error: 'Saldo insuficiente nos recebimentos originais para estorno.' };
+        }
+
+        const pax = await this.repos.directPassengers.getById(targetId);
+        if (!pax) {
+          return { ok: false, error: 'Passageiro direto não encontrado.' };
+        }
+        const paxPays = await this.repos.directPassengers.getPaymentsByPassengerId(pax.id);
+        const paxSum = computeDirectPassengerSummary(pax, paxPays);
+        if (amountCents > paxSum.pendingRefundCents) {
+          return {
+            ok: false,
+            error: `O valor excede a devolução pendente (${formatBRL(paxSum.pendingRefundCents)}).`,
+          };
+        }
+        let remaining = amountCents;
+        const eligible = paxSum.refundablePayments.filter((p) => p.availableToRefundCents > 0);
+        for (const src of eligible) {
+          if (remaining <= 0) break;
+          const chunk = Math.min(remaining, src.availableToRefundCents);
+          const resRefund = await this.excursionMgmtService.addDirectPassengerPaymentOrRefund({
+            excursionId: item.sourceRef.recordId,
+            passengerId: pax.id,
+            type: 'estorno',
+            amountCents: chunk,
+            date,
+            method: mapMethodToDirectPassenger(method),
+            notes: cleanNotes,
+            reversedPaymentId: src.paymentId,
+          });
+          if (resRefund.error) return { ok: false, error: resRefund.error };
+          remaining -= chunk;
+        }
+        return remaining === 0
+          ? { ok: true }
+          : { ok: false, error: 'Saldo insuficiente nos recebimentos originais para estorno.' };
+      }
+    }
+
     if (item.sourceRef.module === 'agencia') {
       const res = await this.agencyService.addSupplierPayment({
         operationId: item.sourceRef.recordId,
+        allocationId: item.sourceRef.secondaryId,
         amountCents,
         paidDate: date,
         method: mapMethodToAgency(method),

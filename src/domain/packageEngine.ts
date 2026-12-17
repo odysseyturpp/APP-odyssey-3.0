@@ -7,6 +7,7 @@ import {
   TravelPackagePricingMode,
   TravelPackageStatus,
 } from '../types/domain';
+import { calculateNights, isValidISODate } from './dates';
 
 export const PACKAGE_CATEGORIES: Array<{
   id: PackageCategory;
@@ -253,4 +254,21 @@ export function isValidPackageImageSource(url?: string): boolean {
   } catch {
     return false;
   }
+}
+
+export function computePackageDateDuration(
+  startDate?: string,
+  endDate?: string
+): { valid: boolean; nightsCount: number; durationDays: number } | null {
+  if (!startDate || !endDate) return null;
+  if (!isValidISODate(startDate) || !isValidISODate(endDate)) return null;
+  if (endDate < startDate) {
+    return { valid: false, nightsCount: 0, durationDays: 1 };
+  }
+  const nightsCount = calculateNights(startDate, endDate, 'pernoite');
+  return {
+    valid: true,
+    nightsCount,
+    durationDays: nightsCount + 1,
+  };
 }

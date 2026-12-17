@@ -1,4 +1,5 @@
 import {
+  SupplierRecoveryStatus,
   CaravanasTransfer,
   DirectPassenger,
   DirectPassengerBlockStatus,
@@ -15,11 +16,13 @@ import {
   computeDirectPassengerSummary,
   computeSupplierExpenseSummary,
   DEFAULT_EXPENSE_CATEGORIES,
+  findActiveCpfConflictInExcursion,
   validateDirectPassengerInput,
   validateDirectPassengerPayment,
+  validateSupplierExpensePaymentOrRefund,
 } from '../domain/closingEngine';
 import { isValidISODate, todayISO } from '../domain/dates';
-import { formatBRL } from '../domain/money';
+import { formatBRL, nonNegativeCents } from '../domain/money';
 import { normalizeCPF } from '../domain/rules';
 import { RepositoryContainer } from '../repositories/interfaces';
 import { defaultRepositories } from '../repositories/localRepositories';
@@ -97,10 +100,13 @@ export interface SaveSupplierExpenseInput {
 export interface AddSupplierPaymentInput {
   excursionId: string;
   expenseId: string;
+  type?: 'pagamento' | 'estorno';
   amountCents: number;
   paidDate: string;
   method: SupplierPaymentMethod;
   notes: string;
+  reason?: string;
+  reversedPaymentId?: string;
 }
 
 export class ExcursionManagementService {
@@ -123,9 +129,11 @@ export class ExcursionManagementService {
       return { errors: { general: 'Excursão não encontrada.' } };
     }
 
-    const existingList = await this.repos.directPassengers.getByExcursionId(
-      input.excursionId
-    );
+    const [existingList, excReservations, excParticipants] = await Promise.all([
+      this.repos.directPassengers.getByExcursionId(input.excursionId),
+      this.repos.reservations.getReservationsByExcursion(input.excursionId),
+      this.repos.reservations.getParticipantsByExcursion(input.excursionId),
+    ]);
     const existing = input.id
       ? existingList.find((p) => p.id === input.id)
       : undefined;
@@ -154,6 +162,19 @@ export class ExcursionManagementService {
     });
 
     const errors: Record<string, string> = { ...validation.errors };
+
+    if (!errors.cpf && input.blockStatus !== 'cancelado') {
+      const cpfConflict = findActiveCpfConflictInExcursion({
+        cpf: input.cpf,
+        directPassengers: existingList,
+        reservations: excReservations,
+        participants: excParticipants,
+        ignoreDirectPassengerId: existing?.id,
+      });
+      if (cpfConflict) {
+        errors.cpf = `Este CPF já está cadastrado nesta excursão para ${cpfConflict.conflictName}.`;
+      }
+    }
 
     if (existing) {
       const existingPayments =
@@ -231,6 +252,26 @@ export class ExcursionManagementService {
       return { error: 'Passageiro direto não encontrado.' };
     }
 
+    if (blockStatus !== 'cancelado' && existing.blockStatus === 'cancelado' && normalizeCPF(existing.cpf)) {
+      const [existingList, excReservations, excParticipants] = await Promise.all([
+        this.repos.directPassengers.getByExcursionId(existing.excursionId),
+        this.repos.reservations.getReservationsByExcursion(existing.excursionId),
+        this.repos.reservations.getParticipantsByExcursion(existing.excursionId),
+      ]);
+      const cpfConflict = findActiveCpfConflictInExcursion({
+        cpf: existing.cpf,
+        directPassengers: existingList,
+        reservations: excReservations,
+        participants: excParticipants,
+        ignoreDirectPassengerId: existing.id,
+      });
+      if (cpfConflict) {
+        return {
+          error: `Não é possível reativar: este CPF já está ativo nesta excursão para ${cpfConflict.conflictName}.`,
+        };
+      }
+    }
+
     if (blockStatus === 'ativo' && existing.blockStatus !== 'ativo') {
       const excursion = await this.repos.excursions.getById(existing.excursionId);
       const existingList = await this.repos.directPassengers.getByExcursionId(
@@ -291,6 +332,7 @@ export class ExcursionManagementService {
       amountCents: input.amountCents,
       date: input.date || todayISO(),
       reversedPaymentId: input.reversedPaymentId,
+      notes: input.notes,
     });
 
     if (!validation.valid) {
@@ -403,6 +445,14 @@ export class ExcursionManagementService {
     if (!excursion) {
       return { errors: { general: 'Excursão não encontrada.' } };
     }
+    if (excursion.caravanasRegistered !== true) {
+      return {
+        errors: {
+          general:
+            'Esta excursão não está marcada como cadastrada na Caravanas. Ative o vínculo antes de registrar repasses.',
+        },
+      };
+    }
 
     if (!input.description.trim()) {
       errors.description = 'Informe a descrição ou identificação do repasse.';
@@ -513,14 +563,42 @@ export class ExcursionManagementService {
       errors.dueDate = 'Informe uma data de vencimento válida.';
     }
 
-    const cleanInstallments = (input.installments || []).filter(
-      (i) => i.dueDate || i.amountCents > 0
-    );
+    const cleanInstallments = (input.installments || [])
+      .filter((i) => i.dueDate || i.amountCents > 0)
+      .map((i) => ({
+        ...i,
+        id: i.id || generateId('inst'),
+        amountCents: Math.round(i.amountCents),
+      }))
+      .sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+
     for (const inst of cleanInstallments) {
-      if (!isValidISODate(inst.dueDate) || inst.amountCents < 0) {
+      if (!isValidISODate(inst.dueDate) || inst.amountCents <= 0) {
         errors.installments =
-          'Verifique as datas e valores das parcelas informadas.';
+          'Cada parcela informada deve possuir data de vencimento válida e valor maior que zero.';
         break;
+      }
+    }
+
+    if (!errors.installments && cleanInstallments.length > 0) {
+      const installmentsSum = cleanInstallments.reduce((s, i) => s + i.amountCents, 0);
+      if (installmentsSum !== Math.round(input.contractedAmountCents)) {
+        errors.installments = `A soma das parcelas (${formatBRL(installmentsSum)}) deve ser igual ao valor total contratado (${formatBRL(Math.round(input.contractedAmountCents))}).`;
+      }
+    }
+
+    const existing = input.id
+      ? await this.repos.supplierExpenses.getExpenseById(input.id)
+      : null;
+
+    if (existing) {
+      const existingPays = await this.repos.supplierExpenses.getPaymentsByExpenseId(existing.id);
+      const currentSum = computeSupplierExpenseSummary(existing, existingPays);
+      if (
+        !existing.cancelledAt &&
+        Math.round(input.contractedAmountCents) < currentSum.totalPaidCents
+      ) {
+        errors.contractedAmountCents = `O valor contratado não pode ser inferior ao líquido já pago (${formatBRL(currentSum.totalPaidCents)}). Registre um estorno antes de reduzir.`;
       }
     }
 
@@ -538,9 +616,6 @@ export class ExcursionManagementService {
       await this.repos.supplierExpenses.addCustomCategory(categoryClean);
     }
 
-    const existing = input.id
-      ? await this.repos.supplierExpenses.getExpenseById(input.id)
-      : null;
     const now = new Date().toISOString();
 
     const resolvedSupplierId =
@@ -561,9 +636,14 @@ export class ExcursionManagementService {
       category: categoryClean,
       contractedAmountCents: Math.round(input.contractedAmountCents),
       contractedDate: input.contractedDate,
-      dueDate: input.dueDate,
+      dueDate: cleanInstallments.length > 0 ? cleanInstallments[0].dueDate : input.dueDate,
       installments: cleanInstallments.length > 0 ? cleanInstallments : undefined,
       notes: input.notes.trim(),
+      cancelledAt: existing?.cancelledAt,
+      cancellationReason: existing?.cancellationReason,
+      supplierRefundStatus: existing?.supplierRefundStatus,
+      supplierCreditCents: existing?.supplierCreditCents,
+      supplierRefundNotes: existing?.supplierRefundNotes,
       createdAt: existing?.createdAt ?? now,
       updatedAt: now,
     };
@@ -572,7 +652,67 @@ export class ExcursionManagementService {
     return { expense: saved };
   }
 
-  async addSupplierPayment(input: AddSupplierPaymentInput): Promise<{
+  async cancelSupplierExpense(
+    expenseId: string,
+    reason: string,
+    options?: {
+      supplierRefundStatus?: SupplierRecoveryStatus;
+      supplierCreditCents?: number;
+      supplierRefundNotes?: string;
+    }
+  ): Promise<{ expense?: SupplierExpense; error?: string }> {
+    const existing = await this.repos.supplierExpenses.getExpenseById(expenseId);
+    if (!existing) {
+      return { error: 'Despesa de fornecedor não encontrada.' };
+    }
+    const cleanReason = (reason || '').trim();
+    if (!cleanReason) {
+      return { error: 'Informe o motivo do cancelamento da despesa.' };
+    }
+    const now = new Date().toISOString();
+    const updated: SupplierExpense = {
+      ...existing,
+      cancelledAt: existing.cancelledAt ?? now,
+      cancellationReason: cleanReason,
+      supplierRefundStatus: options?.supplierRefundStatus ?? existing.supplierRefundStatus,
+      supplierCreditCents:
+        options?.supplierCreditCents !== undefined
+          ? nonNegativeCents(options.supplierCreditCents)
+          : existing.supplierCreditCents,
+      supplierRefundNotes:
+        options?.supplierRefundNotes !== undefined
+          ? options.supplierRefundNotes.trim()
+          : existing.supplierRefundNotes,
+      updatedAt: now,
+    };
+    const saved = await this.repos.supplierExpenses.saveExpense(updated);
+    return { expense: saved };
+  }
+
+  async updateSupplierExpenseRecovery(
+    expenseId: string,
+    params: {
+      supplierRefundStatus: SupplierRecoveryStatus;
+      supplierCreditCents: number;
+      supplierRefundNotes?: string;
+    }
+  ): Promise<{ expense?: SupplierExpense; error?: string }> {
+    const existing = await this.repos.supplierExpenses.getExpenseById(expenseId);
+    if (!existing) {
+      return { error: 'Despesa não encontrada.' };
+    }
+    const updated: SupplierExpense = {
+      ...existing,
+      supplierRefundStatus: params.supplierRefundStatus,
+      supplierCreditCents: nonNegativeCents(params.supplierCreditCents),
+      supplierRefundNotes: (params.supplierRefundNotes || '').trim(),
+      updatedAt: new Date().toISOString(),
+    };
+    const saved = await this.repos.supplierExpenses.saveExpense(updated);
+    return { expense: saved };
+  }
+
+  async addSupplierPaymentOrRefund(input: AddSupplierPaymentInput): Promise<{
     payment?: SupplierPayment;
     summary?: SupplierExpenseSummary;
     error?: string;
@@ -582,32 +722,32 @@ export class ExcursionManagementService {
       return { error: 'Despesa de fornecedor não encontrada nesta excursão.' };
     }
 
-    if (!Number.isInteger(input.amountCents) || input.amountCents <= 0) {
-      return { error: 'O valor pago deve ser maior que zero.' };
-    }
-    if (!isValidISODate(input.paidDate)) {
-      return { error: 'Informe uma data de pagamento válida.' };
-    }
-
     const existingPayments = await this.repos.supplierExpenses.getPaymentsByExpenseId(
       expense.id
     );
     const currentSummary = computeSupplierExpenseSummary(expense, existingPayments);
+    const txType = input.type ?? 'pagamento';
 
-    if (currentSummary.remainingBalanceCents <= 0) {
-      return { error: 'Esta despesa já está integralmente paga.' };
-    }
-    if (input.amountCents > currentSummary.remainingBalanceCents) {
-      return {
-        error:
-          'O valor informado ultrapassa o saldo pendente da despesa. Ajuste o valor contratado se houve acréscimo.',
-      };
+    const validation = validateSupplierExpensePaymentOrRefund({
+      summary: currentSummary,
+      type: txType,
+      amountCents: input.amountCents,
+      paidDate: input.paidDate,
+      reversedPaymentId: input.reversedPaymentId,
+      reason: input.reason,
+      notes: input.notes,
+    });
+    if (!validation.valid) {
+      return { error: validation.error };
     }
 
     const payment: SupplierPayment = {
       id: generateId('spay'),
       excursionId: expense.excursionId,
       expenseId: expense.id,
+      type: txType,
+      reversedPaymentId: txType === 'estorno' ? input.reversedPaymentId : undefined,
+      reason: txType === 'estorno' ? (input.reason || input.notes).trim() : undefined,
       amountCents: Math.round(input.amountCents),
       paidDate: input.paidDate,
       method: input.method,
@@ -623,6 +763,14 @@ export class ExcursionManagementService {
     return { payment, summary: updatedSummary };
   }
 
+  async addSupplierPayment(input: AddSupplierPaymentInput): Promise<{
+    payment?: SupplierPayment;
+    summary?: SupplierExpenseSummary;
+    error?: string;
+  }> {
+    return this.addSupplierPaymentOrRefund(input);
+  }
+
   async deleteSupplierExpense(
     expenseId: string
   ): Promise<{ deleted: boolean; error?: string }> {
@@ -636,7 +784,7 @@ export class ExcursionManagementService {
       return {
         deleted: false,
         error:
-          'Despesas que já possuem pagamentos registrados não podem ser removidas diretamente para preservar o histórico financeiro.',
+          'Despesas que já possuem pagamentos registrados não podem ser removidas diretamente para preservar o histórico financeiro. Utilize o cancelamento.',
       };
     }
 

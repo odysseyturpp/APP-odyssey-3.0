@@ -15,6 +15,8 @@ import {
   AgencyQuote,
   AgencyQuoteStatus,
   AgencyRefundableClientPayment,
+  AgencyRefundableSupplierPayment,
+  AgencySupplierAllocationSummary,
   AgencySupplierPayment,
   AgencySupplierPaymentStatus,
   Client,
@@ -374,10 +376,50 @@ export function computeAgencyOperationFinancialSummary(
     0,
     clientTotalPaidCents - clientTotalRefundedCents
   );
-  const supplierPaidCents = supplierPayments.reduce(
-    (sum, p) => sum + nonNegativeCents(p.amountCents),
-    0
+
+  let supplierGrossPaidCents = 0;
+  let supplierTotalRefundedCents = 0;
+  const supRefundedByPaymentId = new Map<string, number>();
+
+  for (const sp of supplierPayments) {
+    const amt = nonNegativeCents(sp.amountCents);
+    if (sp.type === 'estorno') {
+      supplierTotalRefundedCents += amt;
+      if (sp.reversedPaymentId) {
+        supRefundedByPaymentId.set(
+          sp.reversedPaymentId,
+          (supRefundedByPaymentId.get(sp.reversedPaymentId) ?? 0) + amt
+        );
+      }
+    } else {
+      supplierGrossPaidCents += amt;
+    }
+  }
+
+  const supplierPaidCents = Math.max(
+    0,
+    supplierGrossPaidCents - supplierTotalRefundedCents
   );
+
+  const refundableSupplierPayments: AgencyRefundableSupplierPayment[] = supplierPayments
+    .filter((p) => p.type !== 'estorno')
+    .map((p) => {
+      const refundedAmountCents = supRefundedByPaymentId.get(p.id) ?? 0;
+      const availableToRefundCents = Math.max(
+        0,
+        nonNegativeCents(p.amountCents) - refundedAmountCents
+      );
+      return {
+        paymentId: p.id,
+        paidDate: p.paidDate,
+        method: p.method,
+        notes: p.notes,
+        allocationId: p.allocationId,
+        originalAmountCents: nonNegativeCents(p.amountCents),
+        refundedAmountCents,
+        availableToRefundCents,
+      };
+    });
 
   const isActiveSale =
     operation.isSale &&
@@ -467,6 +509,92 @@ export function computeAgencyOperationFinancialSummary(
     }
   }
 
+  let supplierAllocationSummaries: AgencySupplierAllocationSummary[] | undefined;
+  if (operation.supplierAllocations && operation.supplierAllocations.length > 0) {
+    const validIds = new Set(operation.supplierAllocations.map((a) => a.id));
+    const paysByAlloc = new Map<string, AgencySupplierPayment[]>();
+    let unassignedNetCents = 0;
+
+    for (const sp of supplierPayments) {
+      if (sp.allocationId && validIds.has(sp.allocationId)) {
+        const list = paysByAlloc.get(sp.allocationId) ?? [];
+        list.push(sp);
+        paysByAlloc.set(sp.allocationId, list);
+      } else {
+        unassignedNetCents +=
+          sp.type === 'estorno'
+            ? -nonNegativeCents(sp.amountCents)
+            : nonNegativeCents(sp.amountCents);
+      }
+    }
+
+    let remainingUnassigned = Math.max(0, unassignedNetCents);
+    supplierAllocationSummaries = operation.supplierAllocations.map((alloc) => {
+      const allocPays = paysByAlloc.get(alloc.id) ?? [];
+      let g = 0;
+      let r = 0;
+      for (const p of allocPays) {
+        if (p.type === 'estorno') r += nonNegativeCents(p.amountCents);
+        else g += nonNegativeCents(p.amountCents);
+      }
+      const directNet = Math.max(0, g - r);
+      const contracted = nonNegativeCents(alloc.contractedCostCents);
+      const extraCredit =
+        remainingUnassigned > 0
+          ? Math.min(remainingUnassigned, Math.max(0, contracted - directNet))
+          : 0;
+      remainingUnassigned -= extraCredit;
+
+      const netPaidCents = directNet + extraCredit;
+      const pendingBalanceCents =
+        isActiveSale ? Math.max(0, contracted - netPaidCents) : 0;
+      const isOverdue =
+        isActiveSale &&
+        pendingBalanceCents > 0 &&
+        Boolean(alloc.dueDate) &&
+        isValidISODate(alloc.dueDate) &&
+        alloc.dueDate < referenceDateISO;
+
+      let status: AgencySupplierPaymentStatus;
+      if (!isActiveSale && operation.status !== 'cancelada') {
+        status = 'cotacao';
+      } else if (contracted === 0) {
+        status = 'sem_custo';
+      } else if (pendingBalanceCents === 0) {
+        status = 'pago';
+      } else if (isOverdue) {
+        status = 'vencido';
+      } else if (netPaidCents > 0) {
+        status = 'parcialmente_pago';
+      } else {
+        status = 'pendente';
+      }
+
+      return {
+        allocation: alloc,
+        grossPaidCents: g + extraCredit,
+        refundedCents: r,
+        netPaidCents,
+        pendingBalanceCents,
+        status,
+        isOverdue,
+        payments: allocPays,
+      };
+    });
+
+    if (isActiveSale && supplierAllocationSummaries.some((s) => s.isOverdue)) {
+      isSupplierOverdue = true;
+      if (supplierPendingBalanceCents > 0) {
+        supplierPaymentStatus = 'vencido';
+      }
+    }
+  }
+
+  const cancelledImpactCents =
+    operation.status === 'cancelada' && operation.isSale
+      ? -Math.max(0, supplierPaidCents - nonNegativeCents(operation.supplierCreditCents ?? 0))
+      : 0;
+
   return {
     operation,
     isActiveSale,
@@ -486,10 +614,15 @@ export function computeAgencyOperationFinancialSummary(
     refundableClientPayments,
     supplierContractedCents,
     supplierPaidCents,
+    supplierGrossPaidCents,
+    supplierTotalRefundedCents,
     supplierPendingBalanceCents,
     supplierPaymentStatus,
     isSupplierOverdue,
     supplierPayments,
+    refundableSupplierPayments,
+    supplierAllocationSummaries,
+    cancelledImpactCents,
   };
 }
 
@@ -499,8 +632,9 @@ export function validateAgencyClientPayment(params: {
   amountCents: number;
   date: string;
   reversedPaymentId?: string;
+  notes?: string;
 }): { valid: boolean; error?: string } {
-  const { summary, type, amountCents, date, reversedPaymentId } = params;
+  const { summary, type, amountCents, date, reversedPaymentId, notes } = params;
   if (!Number.isInteger(amountCents) || amountCents <= 0) {
     return { valid: false, error: 'O valor do lançamento deve ser maior que zero.' };
   }
@@ -542,6 +676,12 @@ export function validateAgencyClientPayment(params: {
       };
     }
   } else {
+    if (!(notes || '').trim()) {
+      return {
+        valid: false,
+        error: 'Informe o motivo do estorno ao cliente para registro de auditoria.',
+      };
+    }
     if (!reversedPaymentId) {
       return {
         valid: false,
@@ -576,12 +716,32 @@ export function validateAgencyClientPayment(params: {
 
 export function validateAgencySupplierPayment(params: {
   summary: AgencyOperationFinancialSummary;
+  type?: 'pagamento' | 'estorno';
   amountCents: number;
   paidDate: string;
+  reversedPaymentId?: string;
+  allocationId?: string;
+  reason?: string;
+  notes?: string;
 }): { valid: boolean; error?: string } {
-  const { summary, amountCents, paidDate } = params;
+  const {
+    summary,
+    type = 'pagamento',
+    amountCents,
+    paidDate,
+    reversedPaymentId,
+    allocationId,
+    reason,
+    notes,
+  } = params;
   if (!Number.isInteger(amountCents) || amountCents <= 0) {
-    return { valid: false, error: 'O valor pago ao fornecedor deve ser maior que zero.' };
+    return {
+      valid: false,
+      error:
+        type === 'estorno'
+          ? 'O valor do estorno/devolução do fornecedor deve ser maior que zero.'
+          : 'O valor pago ao fornecedor deve ser maior que zero.',
+    };
   }
   if (!isValidISODate(paidDate)) {
     return { valid: false, error: 'Informe uma data de pagamento válida.' };
@@ -593,29 +753,81 @@ export function validateAgencySupplierPayment(params: {
         'Converta a cotação em venda antes de registrar pagamentos ao fornecedor.',
     };
   }
-  if (
-    summary.operation.status === 'cancelada' ||
-    summary.operation.status === 'perdida'
-  ) {
+
+  if (type === 'pagamento') {
+    if (
+      summary.operation.status === 'cancelada' ||
+      summary.operation.status === 'perdida'
+    ) {
+      return {
+        valid: false,
+        error: 'Operação cancelada ou perdida não aceita novos pagamentos ao fornecedor.',
+      };
+    }
+    if (summary.supplierContractedCents <= 0) {
+      return {
+        valid: false,
+        error: 'Informe o custo contratado do fornecedor antes de registrar pagamentos.',
+      };
+    }
+    if (summary.supplierPendingBalanceCents <= 0) {
+      return { valid: false, error: 'O saldo deste fornecedor já está integralmente pago.' };
+    }
+    if (amountCents > summary.supplierPendingBalanceCents) {
+      return {
+        valid: false,
+        error:
+          'O valor informado ultrapassa o saldo pendente do fornecedor. Ajuste o custo contratado caso tenha mudado.',
+      };
+    }
+    if (allocationId && summary.supplierAllocationSummaries) {
+      const allocSum = summary.supplierAllocationSummaries.find(
+        (a) => a.allocation.id === allocationId
+      );
+      if (!allocSum) {
+        return { valid: false, error: 'Componente de fornecedor não encontrado nesta venda.' };
+      }
+      if (amountCents > allocSum.pendingBalanceCents) {
+        return {
+          valid: false,
+          error: `O valor ultrapassa o saldo pendente deste fornecedor (${allocSum.allocation.supplierName || allocSum.allocation.title}).`,
+        };
+      }
+    }
+    return { valid: true };
+  }
+
+  if (!(reason || notes || '').trim()) {
     return {
       valid: false,
-      error: 'Operação cancelada ou perdida não aceita novos pagamentos ao fornecedor.',
+      error: 'Informe o motivo do estorno/devolução do fornecedor.',
     };
   }
-  if (summary.supplierContractedCents <= 0) {
+  if (!reversedPaymentId) {
     return {
       valid: false,
-      error: 'Informe o custo contratado do fornecedor antes de registrar pagamentos.',
+      error: 'Selecione o pagamento original ao fornecedor a ser estornado.',
     };
   }
-  if (summary.supplierPendingBalanceCents <= 0) {
-    return { valid: false, error: 'O saldo deste fornecedor já está integralmente pago.' };
+  const target = (summary.refundableSupplierPayments ?? []).find(
+    (p) => p.paymentId === reversedPaymentId
+  );
+  if (!target) {
+    return { valid: false, error: 'Pagamento original ao fornecedor não encontrado.' };
   }
-  if (amountCents > summary.supplierPendingBalanceCents) {
+  if (target.availableToRefundCents <= 0) {
+    return { valid: false, error: 'Este pagamento já foi integralmente estornado.' };
+  }
+  if (amountCents > target.availableToRefundCents) {
     return {
       valid: false,
-      error:
-        'O valor informado ultrapassa o saldo pendente do fornecedor. Ajuste o custo contratado caso tenha mudado.',
+      error: 'O valor do estorno excede o saldo disponível daquele pagamento.',
+    };
+  }
+  if (amountCents > summary.supplierPaidCents) {
+    return {
+      valid: false,
+      error: 'O estorno excede o valor líquido já pago ao fornecedor.',
     };
   }
   return { valid: true };
@@ -733,6 +945,7 @@ export function computeAgencyDashboardSummary(
     }
   >();
 
+  let cancelledLossCents = 0;
   for (const s of scoped) {
     const op = s.operation;
     const prodBucket = byProductMap.get(op.productType)!;
@@ -802,10 +1015,13 @@ export function computeAgencyDashboardSummary(
       totalReceivedCents += s.clientNetReceivedCents;
       totalClientPendingRefundCents += s.clientPendingRefundCents;
       totalSupplierPaidCents += s.supplierPaidCents;
+      cancelledLossCents += s.cancelledImpactCents ?? 0;
     }
   }
 
-  const estimatedProfitCents = toIntCents(totalSoldCents - totalSupplierContractedCents);
+  const estimatedProfitCents = toIntCents(
+    totalSoldCents - totalSupplierContractedCents + cancelledLossCents
+  );
   const averageMarginPercent =
     totalSoldCents > 0
       ? Number(((estimatedProfitCents / totalSoldCents) * 100).toFixed(1))
@@ -987,6 +1203,7 @@ export function computeAgencyCrmOverviewReport(params: {
   let followUpsUpcomingCount = 0;
 
   for (const inq of scopedInquiries) {
+    if (inq.archivedAt) continue;
     const isOpen = AGENCY_FUNNEL_STAGE_MAP[inq.stage]?.isOpen ?? false;
     if (isOpen) {
       openOpportunitiesCount++;

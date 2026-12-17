@@ -16,10 +16,12 @@ import {
   AgencyProductType,
   AgencyQuote,
   AgencyQuoteStatus,
+  AgencySupplierAllocation,
   AgencySupplierPayment,
   Client,
   Excursion,
   SupplierAppliedTermsSnapshot,
+  SupplierRecoveryStatus,
 } from '../types/domain';
 import {
   AGENCY_FUNNEL_STAGE_MAP,
@@ -184,6 +186,8 @@ export interface SaveAgencyInquiryInput {
   assignedTo?: string;
   description?: string;
   stage?: AgencyFunnelStage;
+  lossReason?: string;
+  lossNotes?: string;
   nextFollowUp?: {
     date: string;
     time?: string;
@@ -232,6 +236,8 @@ export interface ConvertAgencyQuoteToSaleInput {
   locator?: string;
   confirmationCode?: string;
   notes?: string;
+  requireReviewedStatus?: boolean;
+  draftConversionConfirmed?: boolean;
 }
 
 export interface SaveAgencyOperationInput {
@@ -242,6 +248,7 @@ export interface SaveAgencyOperationInput {
   clientName: string;
   clientPhone?: string;
   clientCpf?: string;
+  clientDueDate?: string;
   productType: AgencyProductType;
   description: string;
   destination?: string;
@@ -258,6 +265,7 @@ export interface SaveAgencyOperationInput {
   salePriceCents: number;
   supplierCostCents: number;
   supplierDueDate?: string;
+  supplierAllocations?: AgencySupplierAllocation[];
   productDetails?: AgencyProductDetails;
   booking?: Partial<AgencyBookingInfo>;
   notes?: string;
@@ -292,6 +300,10 @@ export interface AddAgencyClientPaymentInput {
 
 export interface AddAgencySupplierPaymentInput {
   operationId: string;
+  type?: 'pagamento' | 'estorno';
+  allocationId?: string;
+  reversedPaymentId?: string;
+  reason?: string;
   amountCents: number;
   paidDate: string;
   method: AgencyPaymentMethod;
@@ -501,6 +513,11 @@ export class AgencyService {
     }
     if (input.birthDate && !isValidISODate(input.birthDate)) {
       errors.birthDate = 'Data de nascimento inválida.';
+    }
+
+    const nextStage: AgencyFunnelStage = input.stage ?? 'novo_contato';
+    if (nextStage === 'perdida' && !(input.lossReason || '').trim()) {
+      errors.lossReason = 'Informe o motivo da perda da oportunidade.';
     }
 
     if (Object.keys(errors).length > 0) {
@@ -1463,6 +1480,15 @@ export class AgencyService {
       );
     }
 
+    const cleanLossReason =
+      stage === 'perdida'
+        ? (input.lossReason ?? existing?.lossReason ?? '').trim()
+        : undefined;
+    const cleanLossNotes =
+      stage === 'perdida'
+        ? (input.lossNotes ?? existing?.lossNotes ?? '').trim() || undefined
+        : undefined;
+
     const saved: AgencyInquiry = {
       id: existing?.id ?? input.id ?? generateId('agatin'),
       code: existing?.code ?? generateSequentialCode('AT', allInqs.length),
@@ -1483,6 +1509,10 @@ export class AgencyService {
       assignedTo: (input.assignedTo ?? existing?.assignedTo ?? '').trim(),
       description: cleanDescription,
       stage,
+      lossReason: cleanLossReason,
+      lossNotes: cleanLossNotes,
+      archivedAt: existing?.archivedAt,
+      archiveReason: existing?.archiveReason,
       nextFollowUp: nextFollowUp ?? null,
       followUpHistory,
       linkedQuoteIds: existing?.linkedQuoteIds ?? [],
@@ -1499,31 +1529,104 @@ export class AgencyService {
   async changeInquiryStage(
     inquiryId: string,
     nextStage: AgencyFunnelStage,
-    details?: string
+    detailsOrOptions?: string | { details?: string; lossReason?: string; lossNotes?: string }
   ): Promise<{ inquiry?: AgencyInquiry; error?: string }> {
     const existing = await this.repos.agency.getInquiryById(inquiryId);
     if (!existing) {
       return { error: 'Atendimento / oportunidade não encontrado.' };
     }
-    if (existing.stage === nextStage) {
+
+    const opts =
+      typeof detailsOrOptions === 'string'
+        ? { details: detailsOrOptions }
+        : detailsOrOptions || {};
+    const resolvedLossReason =
+      nextStage === 'perdida'
+        ? (opts.lossReason || opts.details || existing.lossReason || '').trim()
+        : undefined;
+
+    if (nextStage === 'perdida' && !resolvedLossReason) {
+      return { error: 'Informe o motivo da perda da oportunidade.' };
+    }
+
+    if (existing.stage === nextStage && (nextStage !== 'perdida' || existing.lossReason === resolvedLossReason)) {
       return { inquiry: existing };
     }
 
     const now = new Date().toISOString();
+    const noteDetail =
+      nextStage === 'perdida'
+        ? `Motivo: ${resolvedLossReason}${opts.lossNotes?.trim() ? ` · ${opts.lossNotes.trim()}` : ''}`
+        : opts.details?.trim() || `Anterior: ${AGENCY_FUNNEL_STAGE_MAP[existing.stage].label}`;
+
     const updated: AgencyInquiry = {
       ...existing,
       stage: nextStage,
+      lossReason: resolvedLossReason,
+      lossNotes: nextStage === 'perdida' ? opts.lossNotes?.trim() || existing.lossNotes : undefined,
       history: [
         makeHistoryEntry(
           'etapa',
           `Etapa alterada para ${AGENCY_FUNNEL_STAGE_MAP[nextStage].label}`,
-          details?.trim() || `Anterior: ${AGENCY_FUNNEL_STAGE_MAP[existing.stage].label}`
+          noteDetail
         ),
         ...existing.history,
       ],
       updatedAt: now,
     };
 
+    await this.repos.agency.saveInquiry(updated);
+    return { inquiry: updated };
+  }
+
+  async archiveInquiry(
+    inquiryId: string,
+    reason?: string
+  ): Promise<{ inquiry?: AgencyInquiry; error?: string }> {
+    const existing = await this.repos.agency.getInquiryById(inquiryId);
+    if (!existing) {
+      return { error: 'Atendimento / oportunidade não encontrado.' };
+    }
+    if (existing.archivedAt) {
+      return { inquiry: existing };
+    }
+    const now = new Date().toISOString();
+    const cleanReason = reason?.trim() || 'Arquivado pelo operador';
+    const updated: AgencyInquiry = {
+      ...existing,
+      archivedAt: now,
+      archiveReason: cleanReason,
+      history: [
+        makeHistoryEntry('edicao', 'Atendimento arquivado', cleanReason),
+        ...existing.history,
+      ],
+      updatedAt: now,
+    };
+    await this.repos.agency.saveInquiry(updated);
+    return { inquiry: updated };
+  }
+
+  async unarchiveInquiry(
+    inquiryId: string
+  ): Promise<{ inquiry?: AgencyInquiry; error?: string }> {
+    const existing = await this.repos.agency.getInquiryById(inquiryId);
+    if (!existing) {
+      return { error: 'Atendimento / oportunidade não encontrado.' };
+    }
+    if (!existing.archivedAt) {
+      return { inquiry: existing };
+    }
+    const now = new Date().toISOString();
+    const updated: AgencyInquiry = {
+      ...existing,
+      archivedAt: undefined,
+      archiveReason: undefined,
+      history: [
+        makeHistoryEntry('edicao', 'Atendimento desarquivado'),
+        ...existing.history,
+      ],
+      updatedAt: now,
+    };
     await this.repos.agency.saveInquiry(updated);
     return { inquiry: updated };
   }
@@ -1637,7 +1740,18 @@ export class AgencyService {
       return {
         deleted: false,
         error:
-          'Este atendimento já gerou uma venda confirmada. Marque como perdida ou cancele a operação vinculada.',
+          'Este atendimento já gerou uma venda confirmada. Arquive ou marque como perdida para preservar o histórico.',
+      };
+    }
+    const allQuotes = await this.repos.agency.getAllQuotes();
+    const hasLinkedQuotes =
+      existing.linkedQuoteIds.length > 0 ||
+      allQuotes.some((q) => q.inquiryId === inquiryId);
+    if (hasLinkedQuotes) {
+      return {
+        deleted: false,
+        error:
+          'Este atendimento possui cotações vinculadas e não pode ser excluído diretamente. Utilize a opção "Arquivar" para ocultá-lo preservando o histórico.',
       };
     }
     await this.repos.agency.deleteInquiry(inquiryId);
@@ -1648,9 +1762,101 @@ export class AgencyService {
      COTAÇÕES & PROPOSTAS COM HISTÓRICO E CONVERSÃO EM 1 CLIQUE
      ======================================================================== */
 
-  async listQuotes(): Promise<AgencyQuote[]> {
+  async syncExpiredQuotes(referenceDateISO: string = todayISO()): Promise<AgencyQuote[]> {
     const list = await this.repos.agency.getAllQuotes();
+    const activeAutoExpireStatuses: AgencyQuoteStatus[] = [
+      'em_elaboracao',
+      'enviada',
+      'aguardando_resposta',
+      'em_negociacao',
+    ];
+    const now = new Date().toISOString();
+    const result: AgencyQuote[] = [];
+    for (const q of list) {
+      if (
+        !q.convertedOperationId &&
+        activeAutoExpireStatuses.includes(q.status) &&
+        q.validUntil &&
+        isValidISODate(q.validUntil) &&
+        q.validUntil < referenceDateISO
+      ) {
+        const expired: AgencyQuote = {
+          ...q,
+          status: 'expirada',
+          history: [
+            makeHistoryEntry(
+              'status',
+              'Cotação marcada como expirada automaticamente',
+              `Validade encerrada em ${q.validUntil}`
+            ),
+            ...q.history,
+          ],
+          updatedAt: now,
+        };
+        await this.repos.agency.saveQuote(expired);
+        result.push(expired);
+      } else {
+        result.push(q);
+      }
+    }
+    return result;
+  }
+
+  async listQuotes(): Promise<AgencyQuote[]> {
+    const list = await this.syncExpiredQuotes();
     return [...list].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  }
+
+  async duplicateQuote(
+    quoteId: string
+  ): Promise<{ quote?: AgencyQuote; error?: string }> {
+    const source = await this.repos.agency.getQuoteById(quoteId);
+    if (!source) {
+      return { error: 'Cotação de origem não encontrada.' };
+    }
+    const allQuotes = await this.repos.agency.getAllQuotes();
+    const now = new Date().toISOString();
+    const copy: AgencyQuote = {
+      ...structuredClone(source),
+      id: generateId('agqt'),
+      code: generateSequentialCode('COT', allQuotes.length),
+      status: 'em_elaboracao',
+      validUntil: '',
+      convertedOperationId: undefined,
+      duplicatedFromQuoteId: source.id,
+      history: [
+        makeHistoryEntry(
+          'criacao',
+          `Cotação duplicada a partir de ${source.code}`,
+          `Proposto: ${formatBRL(source.proposedPriceCents)}`
+        ),
+      ],
+      createdAt: now,
+      updatedAt: now,
+    };
+    await this.repos.agency.saveQuote(copy);
+
+    if (copy.inquiryId) {
+      const inq = await this.repos.agency.getInquiryById(copy.inquiryId);
+      if (inq) {
+        await this.repos.agency.saveInquiry({
+          ...inq,
+          linkedQuoteIds: inq.linkedQuoteIds.includes(copy.id)
+            ? inq.linkedQuoteIds
+            : [copy.id, ...inq.linkedQuoteIds],
+          history: [
+            makeHistoryEntry(
+              'edicao',
+              `Nova cotação ${copy.code} gerada a partir de ${source.code}`
+            ),
+            ...inq.history,
+          ],
+          updatedAt: now,
+        });
+      }
+    }
+
+    return { quote: copy };
   }
 
   async saveQuote(input: SaveAgencyQuoteInput): Promise<{
@@ -1819,6 +2025,7 @@ export class AgencyService {
       status,
       notes: (input.notes ?? existing?.notes ?? '').trim(),
       convertedOperationId: existing?.convertedOperationId,
+      duplicatedFromQuoteId: existing?.duplicatedFromQuoteId,
       history,
       createdAt: existing?.createdAt ?? now,
       updatedAt: now,
@@ -1932,7 +2139,23 @@ export class AgencyService {
       }
     }
     if (quote.status === 'recusada') {
-      return { error: 'Esta cotação está marcada como recusada. Reabra antes de converter.' };
+      return { error: 'Esta cotação está marcada como recusada. Reabra ou duplique antes de converter.' };
+    }
+    if (quote.status === 'expirada') {
+      return {
+        error:
+          'Esta cotação está expirada. Atualize a validade ou duplique a cotação antes de converter em venda.',
+      };
+    }
+    if (
+      input.requireReviewedStatus &&
+      quote.status === 'em_elaboracao' &&
+      !input.draftConversionConfirmed
+    ) {
+      return {
+        error:
+          'Esta cotação ainda está em elaboração. Confirme explicitamente a conversão antes de gerar a venda.',
+      };
     }
     if (input.supplierDueDate && !isValidISODate(input.supplierDueDate)) {
       return { error: 'Data de vencimento do fornecedor inválida.' };
@@ -2171,6 +2394,9 @@ export class AgencyService {
     if (input.supplierDueDate && !isValidISODate(input.supplierDueDate)) {
       errors.supplierDueDate = 'Data de vencimento do fornecedor inválida.';
     }
+    if (input.clientDueDate && !isValidISODate(input.clientDueDate)) {
+      errors.clientDueDate = 'Data de vencimento do cliente inválida.';
+    }
 
     if (Object.keys(errors).length > 0) {
       return { errors };
@@ -2359,6 +2585,7 @@ export class AgencyService {
       clientName: resolvedClientName,
       clientPhone: resolvedPhone,
       clientCpf: resolvedCpf,
+      clientDueDate: input.clientDueDate ?? existing?.clientDueDate ?? '',
       productType: input.productType,
       description: cleanDescription,
       destination: (input.destination || '').trim(),
@@ -2377,6 +2604,11 @@ export class AgencyService {
       salePriceCents,
       supplierCostCents,
       supplierDueDate: input.supplierDueDate || '',
+      supplierAllocations:
+        input.supplierAllocations ?? existing?.supplierAllocations,
+      supplierRefundStatus: existing?.supplierRefundStatus,
+      supplierCreditCents: existing?.supplierCreditCents,
+      supplierRefundNotes: existing?.supplierRefundNotes,
       productDetails: input.productDetails ?? existing?.productDetails ?? {},
       booking,
       notes: (input.notes || '').trim(),
@@ -2580,6 +2812,7 @@ export class AgencyService {
       amountCents: input.amountCents,
       date: input.date || todayISO(),
       reversedPaymentId: input.reversedPaymentId,
+      notes: input.notes,
     });
     if (!check.valid) {
       return { error: check.error };
@@ -2619,7 +2852,7 @@ export class AgencyService {
     return { payment: record, summary: updatedSummary ?? undefined };
   }
 
-  async addSupplierPayment(input: AddAgencySupplierPaymentInput): Promise<{
+  async addSupplierPaymentOrRefund(input: AddAgencySupplierPaymentInput): Promise<{
     payment?: AgencySupplierPayment;
     summary?: AgencyOperationFinancialSummary;
     error?: string;
@@ -2629,10 +2862,16 @@ export class AgencyService {
       return { error: 'Operação não encontrada.' };
     }
 
+    const txType = input.type ?? 'pagamento';
     const check = validateAgencySupplierPayment({
       summary,
+      type: txType,
       amountCents: input.amountCents,
       paidDate: input.paidDate || todayISO(),
+      reversedPaymentId: input.reversedPaymentId,
+      allocationId: input.allocationId,
+      reason: input.reason,
+      notes: input.notes,
     });
     if (!check.valid) {
       return { error: check.error };
@@ -2641,6 +2880,10 @@ export class AgencyService {
     const record: AgencySupplierPayment = {
       id: generateId('aspay'),
       operationId: summary.operation.id,
+      type: txType,
+      allocationId: input.allocationId?.trim() || undefined,
+      reversedPaymentId: txType === 'estorno' ? input.reversedPaymentId : undefined,
+      reason: txType === 'estorno' ? (input.reason || input.notes).trim() : undefined,
       amountCents: Math.round(input.amountCents),
       paidDate: input.paidDate || todayISO(),
       method: input.method,
@@ -2650,13 +2893,28 @@ export class AgencyService {
 
     await this.repos.agency.appendSupplierPayment(record);
 
+    const allocLabel = record.allocationId
+      ? summary.operation.supplierAllocations?.find((a) => a.id === record.allocationId)?.supplierName
+      : undefined;
+    const historyTitle =
+      txType === 'estorno'
+        ? `Estorno / devolução de fornecedor: ${formatBRL(record.amountCents)}`
+        : `Pagamento ao fornecedor: ${formatBRL(record.amountCents)}`;
+    const historyDetails = [
+      allocLabel || summary.operation.supplierName,
+      record.reason,
+      record.notes,
+    ]
+      .filter(Boolean)
+      .join(' · ');
+
     const updatedOp: AgencyOperation = {
       ...summary.operation,
       history: [
         makeHistoryEntry(
-          'pagamento_fornecedor',
-          `Pagamento ao fornecedor: ${formatBRL(record.amountCents)}`,
-          record.notes || summary.operation.supplierName || undefined
+          txType === 'estorno' ? 'estorno_fornecedor' : 'pagamento_fornecedor',
+          historyTitle,
+          historyDetails || undefined
         ),
         ...summary.operation.history,
       ],
@@ -2666,6 +2924,45 @@ export class AgencyService {
 
     const updatedSummary = await this.getOperationSummary(summary.operation.id);
     return { payment: record, summary: updatedSummary ?? undefined };
+  }
+
+  async addSupplierPayment(input: AddAgencySupplierPaymentInput): Promise<{
+    payment?: AgencySupplierPayment;
+    summary?: AgencyOperationFinancialSummary;
+    error?: string;
+  }> {
+    return this.addSupplierPaymentOrRefund(input);
+  }
+
+  async updateOperationSupplierRecovery(
+    operationId: string,
+    params: {
+      supplierRefundStatus: SupplierRecoveryStatus;
+      supplierCreditCents: number;
+      supplierRefundNotes?: string;
+    }
+  ): Promise<{ operation?: AgencyOperation; error?: string }> {
+    const existing = await this.repos.agency.getOperationById(operationId);
+    if (!existing) {
+      return { error: 'Operação não encontrada.' };
+    }
+    const updated: AgencyOperation = {
+      ...existing,
+      supplierRefundStatus: params.supplierRefundStatus,
+      supplierCreditCents: nonNegativeCents(params.supplierCreditCents),
+      supplierRefundNotes: (params.supplierRefundNotes || '').trim(),
+      history: [
+        makeHistoryEntry(
+          'edicao',
+          'Recuperação junto ao fornecedor atualizada',
+          `Status: ${params.supplierRefundStatus} · Crédito: ${formatBRL(nonNegativeCents(params.supplierCreditCents))}`
+        ),
+        ...existing.history,
+      ],
+      updatedAt: new Date().toISOString(),
+    };
+    await this.repos.agency.saveOperation(updated);
+    return { operation: updated };
   }
 
   async addDocumentAttachment(input: AddAgencyDocumentInput): Promise<{

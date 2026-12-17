@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  Ban,
   Calendar,
   CheckCircle2,
   Clock,
@@ -8,6 +9,7 @@ import {
   History,
   Plus,
   Receipt,
+  Save,
   Search,
   Trash2,
   Wallet,
@@ -20,6 +22,7 @@ import {
   SupplierExpenseStatus,
   SupplierExpenseSummary,
   SupplierPaymentMethod,
+  SupplierRecoveryStatus,
 } from '../../types/domain';
 import { defaultExcursionManagementService } from '../../services/excursionManagementService';
 import { formatBRL } from '../../domain/money';
@@ -87,13 +90,24 @@ export const SupplierExpensesPanel: React.FC<SupplierExpensesPanelProps> = ({
   const [paymentModalExpenseId, setPaymentModalExpenseId] = useState<string | null>(
     null
   );
+  const [payTxType, setPayTxType] = useState<'pagamento' | 'estorno'>('pagamento');
   const [payAmountCents, setPayAmountCents] = useState(0);
   const [payDate, setPayDate] = useState(todayISO());
   const [payMethod, setPayMethod] = useState<SupplierPaymentMethod>('pix');
   const [payNotes, setPayNotes] = useState('');
+  const [payReason, setPayReason] = useState('');
+  const [payReversedId, setPayReversedId] = useState('');
   const [savingPay, setSavingPay] = useState(false);
 
+  const [recoveryStatus, setRecoveryStatus] = useState<SupplierRecoveryStatus>('nenhum');
+  const [recoveryCreditCents, setRecoveryCreditCents] = useState(0);
+  const [recoveryNotes, setRecoveryNotes] = useState('');
+  const [savingRecovery, setSavingRecovery] = useState(false);
+
   const [deleteTarget, setDeleteTarget] = useState<SupplierExpenseSummary | null>(
+    null
+  );
+  const [cancelTarget, setCancelTarget] = useState<SupplierExpenseSummary | null>(
     null
   );
 
@@ -224,36 +238,87 @@ export const SupplierExpensesPanel: React.FC<SupplierExpensesPanelProps> = ({
   };
 
   const openPaymentModal = (summary: SupplierExpenseSummary) => {
+    const canPay = !summary.expense.cancelledAt && summary.remainingBalanceCents > 0;
+    const firstRefundable = (summary.refundablePayments ?? []).find(
+      (r) => r.availableToRefundCents > 0
+    );
     setPaymentModalExpenseId(summary.expense.id);
-    setPayAmountCents(summary.remainingBalanceCents);
+    setPayTxType(canPay ? 'pagamento' : firstRefundable ? 'estorno' : 'pagamento');
+    setPayAmountCents(
+      canPay
+        ? summary.remainingBalanceCents
+        : firstRefundable?.availableToRefundCents || 0
+    );
     setPayDate(todayISO());
     setPayMethod('pix');
     setPayNotes('');
+    setPayReason('');
+    setPayReversedId(firstRefundable?.paymentId || '');
+    setRecoveryStatus(summary.expense.supplierRefundStatus || 'nenhum');
+    setRecoveryCreditCents(summary.expense.supplierCreditCents || 0);
+    setRecoveryNotes(summary.expense.supplierRefundNotes || '');
   };
 
   const handleAddSupplierPayment = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!paymentTarget) return;
+    if (payTxType === 'estorno' && !payReason.trim()) {
+      showToast('error', 'Motivo obrigatório', 'Informe o motivo do estorno do fornecedor.');
+      return;
+    }
     setSavingPay(true);
 
-    const res = await defaultExcursionManagementService.addSupplierPayment({
+    const res = await defaultExcursionManagementService.addSupplierPaymentOrRefund({
       excursionId: excursion.id,
       expenseId: paymentTarget.expense.id,
+      type: payTxType,
       amountCents: payAmountCents,
       paidDate: payDate,
       method: payMethod,
       notes: payNotes,
+      reason: payTxType === 'estorno' ? payReason : undefined,
+      reversedPaymentId: payTxType === 'estorno' ? payReversedId : undefined,
     });
     setSavingPay(false);
 
     if (res.error) {
-      showToast('error', 'Pagamento não registrado', res.error);
+      showToast(
+        'error',
+        payTxType === 'estorno' ? 'Estorno não registrado' : 'Pagamento não registrado',
+        res.error
+      );
       return;
     }
 
-    showToast('success', 'Pagamento ao fornecedor registrado');
+    showToast(
+      'success',
+      payTxType === 'estorno'
+        ? 'Estorno do fornecedor registrado'
+        : 'Pagamento ao fornecedor registrado'
+    );
     setPayAmountCents(0);
     setPayNotes('');
+    setPayReason('');
+    await onRefresh();
+  };
+
+  const handleSaveExpenseRecovery = async () => {
+    if (!paymentTarget) return;
+    setSavingRecovery(true);
+    const res = await defaultExcursionManagementService.updateSupplierExpenseRecovery(
+      paymentTarget.expense.id,
+      {
+        supplierRefundStatus: recoveryStatus,
+        supplierCreditCents: recoveryCreditCents,
+        supplierRefundNotes: recoveryNotes,
+      }
+    );
+    setSavingRecovery(false);
+    if (res.error) {
+      showToast('error', 'Erro ao atualizar recuperação', res.error);
+      return;
+    }
+    showToast('success', 'Recuperação de valor do fornecedor atualizada');
     await onRefresh();
   };
 
@@ -267,6 +332,22 @@ export const SupplierExpensesPanel: React.FC<SupplierExpensesPanelProps> = ({
       return;
     }
     showToast('success', 'Despesa excluída');
+    await onRefresh();
+  };
+
+  const handleConfirmCancelExpense = async (reason?: string) => {
+    if (!cancelTarget) return;
+    const id = cancelTarget.expense.id;
+    setCancelTarget(null);
+    const res = await defaultExcursionManagementService.cancelSupplierExpense(
+      id,
+      reason || ''
+    );
+    if (res.error) {
+      showToast('error', 'Não foi possível cancelar a despesa', res.error);
+      return;
+    }
+    showToast('warning', 'Despesa cancelada', 'Histórico financeiro preservado.');
     await onRefresh();
   };
 
@@ -440,6 +521,7 @@ export const SupplierExpensesPanel: React.FC<SupplierExpensesPanelProps> = ({
                 ['pendente', 'Pendentes'],
                 ['parcialmente_pago', 'Parciais'],
                 ['pago', 'Pagos'],
+                ['cancelado', 'Cancelados'],
               ] as const
             ).map(([key, label]) => (
               <button
@@ -542,6 +624,16 @@ export const SupplierExpensesPanel: React.FC<SupplierExpensesPanelProps> = ({
                           >
                             <Edit2 className="w-3.5 h-3.5" />
                           </button>
+                          {!s.expense.cancelledAt && (
+                            <button
+                              type="button"
+                              onClick={() => setCancelTarget(s)}
+                              className="p-1.5 rounded-lg bg-amber-500/10 border border-amber-400/25 text-amber-300 hover:bg-amber-500/20"
+                              title="Cancelar despesa"
+                            >
+                              <Ban className="w-3.5 h-3.5" />
+                            </button>
+                          )}
                           {s.payments.length === 0 && (
                             <button
                               type="button"
@@ -603,6 +695,16 @@ export const SupplierExpensesPanel: React.FC<SupplierExpensesPanelProps> = ({
                       <Edit2 className="w-3.5 h-3.5 text-sky-400" />
                       Editar
                     </button>
+                    {!s.expense.cancelledAt && (
+                      <button
+                        type="button"
+                        onClick={() => setCancelTarget(s)}
+                        className="odyssey-btn-outline min-h-10 px-3 text-xs text-amber-300 border-amber-400/25"
+                      >
+                        <Ban className="w-3.5 h-3.5" />
+                        Cancelar
+                      </button>
+                    )}
                     {s.payments.length === 0 && (
                       <button
                         type="button"
@@ -856,7 +958,34 @@ export const SupplierExpensesPanel: React.FC<SupplierExpensesPanelProps> = ({
                         </button>
                       </div>
                     ))}
+                    {(() => {
+                      const sumCents = form.installments.reduce(
+                        (sum, item) => sum + Math.round(item.amountCents || 0),
+                        0
+                      );
+                      const matches = sumCents === Math.round(form.contractedAmountCents);
+                      return (
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-white/10 text-[11px] font-mono tabular-nums">
+                          <span className="text-slate-400">
+                            Soma das parcelas:{' '}
+                            <strong className={matches ? 'text-emerald-400' : 'text-amber-300'}>
+                              {formatBRL(sumCents)}
+                            </strong>
+                          </span>
+                          <span className={matches ? 'text-emerald-400' : 'text-amber-300'}>
+                            {matches
+                              ? 'Confere com o total contratado'
+                              : `Diferença: ${formatBRL(
+                                  Math.abs(form.contractedAmountCents - sumCents)
+                                )} (total ${formatBRL(form.contractedAmountCents)})`}
+                          </span>
+                        </div>
+                      );
+                    })()}
                   </div>
+                )}
+                {errors.installments && (
+                  <p className="text-xs text-red-400">{errors.installments}</p>
                 )}
               </div>
 
@@ -928,30 +1057,173 @@ export const SupplierExpensesPanel: React.FC<SupplierExpensesPanelProps> = ({
             </div>
 
             <div className="p-5 overflow-y-auto space-y-5">
-              {paymentTarget.remainingBalanceCents > 0 && (
+              {paymentTarget.expense.cancelledAt && (
+                <div className="p-4 rounded-xl bg-amber-500/10 border border-amber-400/30 space-y-3 text-xs">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="text-amber-200 space-y-0.5">
+                      <strong className="block text-sm text-white">
+                        Despesa cancelada
+                      </strong>
+                      <p>
+                        Motivo: {paymentTarget.expense.cancellationReason || 'Cancelada operacionalmente'}
+                      </p>
+                    </div>
+                    <span className="font-mono text-right shrink-0 text-amber-200">
+                      Perda líquida:{' '}
+                      {formatBRL(
+                        Math.max(0, paymentTarget.totalPaidCents - recoveryCreditCents)
+                      )}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-white/10">
+                    <div>
+                      <label className="block font-medium text-slate-300 mb-1">
+                        Recuperação junto ao fornecedor
+                      </label>
+                      <select
+                        value={recoveryStatus}
+                        onChange={(e) =>
+                          setRecoveryStatus(e.target.value as SupplierRecoveryStatus)
+                        }
+                        className="odyssey-select"
+                      >
+                        <option value="nenhum">Sem recuperação</option>
+                        <option value="solicitado">Solicitado</option>
+                        <option value="parcial">Parcial</option>
+                        <option value="integral">Integral</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block font-medium text-slate-300 mb-1">
+                        Crédito / devolução obtida (R$)
+                      </label>
+                      <MoneyInput
+                        valueCents={recoveryCreditCents}
+                        onChangeCents={setRecoveryCreditCents}
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-medium text-slate-300 mb-1">
+                        Observações da negociação
+                      </label>
+                      <input
+                        type="text"
+                        value={recoveryNotes}
+                        onChange={(e) => setRecoveryNotes(e.target.value)}
+                        placeholder="Carta de crédito / acordo..."
+                        className="odyssey-input"
+                      />
+                    </div>
+                  </div>
+                  <div className="flex justify-end">
+                    <button
+                      type="button"
+                      disabled={savingRecovery}
+                      onClick={handleSaveExpenseRecovery}
+                      className="odyssey-btn-outline h-8 px-3 text-xs"
+                    >
+                      <Save className="w-3.5 h-3.5 text-sky-400" />
+                      {savingRecovery ? 'Salvando...' : 'Salvar recuperação'}
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {((!paymentTarget.expense.cancelledAt &&
+                paymentTarget.remainingBalanceCents > 0) ||
+                (paymentTarget.refundablePayments ?? []).some(
+                  (p) => p.availableToRefundCents > 0
+                )) && (
                 <form
                   onSubmit={handleAddSupplierPayment}
                   className="p-4 rounded-xl bg-white/[0.03] border border-white/10 space-y-4"
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-white">
-                      Registrar pagamento ao fornecedor
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setPayAmountCents(paymentTarget.remainingBalanceCents)
-                      }
-                      className="text-xs text-sky-300 hover:text-sky-200 underline"
-                    >
-                      Quitar saldo ({formatBRL(paymentTarget.remainingBalanceCents)})
-                    </button>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="view-tabs view-tabs-equal">
+                      {!paymentTarget.expense.cancelledAt &&
+                        paymentTarget.remainingBalanceCents > 0 && (
+                          <button
+                            type="button"
+                            aria-pressed={payTxType === 'pagamento'}
+                            onClick={() => {
+                              setPayTxType('pagamento');
+                              setPayAmountCents(paymentTarget.remainingBalanceCents);
+                            }}
+                          >
+                            Registrar pagamento
+                          </button>
+                        )}
+                      {(paymentTarget.refundablePayments ?? []).some(
+                        (p) => p.availableToRefundCents > 0
+                      ) && (
+                        <button
+                          type="button"
+                          aria-pressed={payTxType === 'estorno'}
+                          onClick={() => {
+                            setPayTxType('estorno');
+                            const first = (
+                              paymentTarget.refundablePayments ?? []
+                            ).find((p) => p.availableToRefundCents > 0);
+                            setPayReversedId(first?.paymentId || '');
+                            setPayAmountCents(first?.availableToRefundCents || 0);
+                          }}
+                        >
+                          Estorno / devolução do fornecedor
+                        </button>
+                      )}
+                    </div>
+
+                    {payTxType === 'pagamento' &&
+                      !paymentTarget.expense.cancelledAt &&
+                      paymentTarget.remainingBalanceCents > 0 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setPayAmountCents(paymentTarget.remainingBalanceCents)
+                          }
+                          className="text-xs text-sky-300 hover:text-sky-200 underline"
+                        >
+                          Quitar saldo ({formatBRL(paymentTarget.remainingBalanceCents)})
+                        </button>
+                      )}
                   </div>
+
+                  {payTxType === 'estorno' && (
+                    <div>
+                      <label className="block text-xs font-medium text-slate-300 mb-1">
+                        Pagamento original a estornar *
+                      </label>
+                      <select
+                        value={payReversedId}
+                        onChange={(e) => {
+                          setPayReversedId(e.target.value);
+                          const found = (
+                            paymentTarget.refundablePayments ?? []
+                          ).find((r) => r.paymentId === e.target.value);
+                          if (found) setPayAmountCents(found.availableToRefundCents);
+                        }}
+                        className="odyssey-select"
+                      >
+                        {(paymentTarget.refundablePayments ?? [])
+                          .filter((r) => r.availableToRefundCents > 0)
+                          .map((r) => (
+                            <option key={r.paymentId} value={r.paymentId}>
+                              {formatDateBR(r.paidDate)} ·{' '}
+                              {SUPPLIER_PAYMENT_METHODS[r.method]} · Disponível{' '}
+                              {formatBRL(r.availableToRefundCents)}
+                            </option>
+                          ))}
+                      </select>
+                    </div>
+                  )}
 
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     <div>
                       <label className="block text-xs font-medium text-slate-300 mb-1">
-                        Valor pago (R$)
+                        {payTxType === 'estorno'
+                          ? 'Valor estornado (R$)'
+                          : 'Valor pago (R$)'}
                       </label>
                       <MoneyInput
                         valueCents={payAmountCents}
@@ -960,7 +1232,7 @@ export const SupplierExpensesPanel: React.FC<SupplierExpensesPanelProps> = ({
                     </div>
                     <div>
                       <label className="block text-xs font-medium text-slate-300 mb-1">
-                        Data do pagamento
+                        Data
                       </label>
                       <input
                         type="date"
@@ -991,6 +1263,22 @@ export const SupplierExpensesPanel: React.FC<SupplierExpensesPanelProps> = ({
                     </div>
                   </div>
 
+                  {payTxType === 'estorno' && (
+                    <div>
+                      <label className="block text-xs font-medium text-slate-300 mb-1">
+                        Motivo do estorno <span className="text-red-400">*</span>
+                      </label>
+                      <input
+                        type="text"
+                        value={payReason}
+                        onChange={(e) => setPayReason(e.target.value)}
+                        required
+                        placeholder="Ex: Devolução de sinal por cancelamento / ajuste de contrato..."
+                        className="odyssey-input"
+                      />
+                    </div>
+                  )}
+
                   <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-end">
                     <div className="flex-1">
                       <label className="block text-xs font-medium text-slate-300 mb-1">
@@ -1000,16 +1288,26 @@ export const SupplierExpensesPanel: React.FC<SupplierExpensesPanelProps> = ({
                         type="text"
                         value={payNotes}
                         onChange={(e) => setPayNotes(e.target.value)}
-                        placeholder="Ex: Parcela 1/2, sinal de reserva..."
+                        placeholder={
+                          payTxType === 'estorno'
+                            ? 'Comprovante da devolução pelo fornecedor...'
+                            : 'Ex: Parcela 1/2, sinal de reserva...'
+                        }
                         className="odyssey-input"
                       />
                     </div>
                     <button
                       type="submit"
                       disabled={savingPay}
-                      className="odyssey-btn-primary h-9 px-4 text-xs shrink-0"
+                      className={`${
+                        payTxType === 'estorno'
+                          ? 'odyssey-btn-danger'
+                          : 'odyssey-btn-primary'
+                      } h-9 px-4 text-xs shrink-0`}
                     >
-                      Registrar pagamento
+                      {payTxType === 'estorno'
+                        ? 'Registrar estorno'
+                        : 'Registrar pagamento'}
                     </button>
                   </div>
                 </form>
@@ -1018,7 +1316,7 @@ export const SupplierExpensesPanel: React.FC<SupplierExpensesPanelProps> = ({
               <div className="space-y-2.5">
                 <h4 className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
                   <History className="w-3.5 h-3.5 text-sky-400" />
-                  Pagamentos realizados ({paymentTarget.payments.length})
+                  Movimentações financeiras ({paymentTarget.payments.length})
                 </h4>
 
                 {paymentTarget.payments.length === 0 ? (
@@ -1027,29 +1325,44 @@ export const SupplierExpensesPanel: React.FC<SupplierExpensesPanelProps> = ({
                   </p>
                 ) : (
                   <div className="divide-y divide-white/10 border border-white/10 rounded-xl bg-white/[0.02]">
-                    {paymentTarget.payments.map((p) => (
-                      <div
-                        key={p.id}
-                        className="px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs"
-                      >
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-2">
-                            <span className="font-mono text-slate-300">
-                              {formatDateBR(p.paidDate)}
-                            </span>
-                            <span className="text-white font-medium">
-                              {SUPPLIER_PAYMENT_METHODS[p.method]}
-                            </span>
+                    {paymentTarget.payments.map((p) => {
+                      const isEstorno = p.type === 'estorno';
+                      return (
+                        <div
+                          key={p.id}
+                          className="px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs"
+                        >
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-2">
+                              {isEstorno && (
+                                <span className="px-1.5 py-0.5 rounded bg-sky-500/15 border border-sky-400/25 text-[10px] font-medium text-sky-300">
+                                  Estorno
+                                </span>
+                              )}
+                              <span className="font-mono text-slate-300">
+                                {formatDateBR(p.paidDate)}
+                              </span>
+                              <span className="text-white font-medium">
+                                {SUPPLIER_PAYMENT_METHODS[p.method]}
+                              </span>
+                            </div>
+                            {(p.reason || p.notes) && (
+                              <p className="text-slate-400 mt-0.5 truncate">
+                                {[p.reason, p.notes].filter(Boolean).join(' · ')}
+                              </p>
+                            )}
                           </div>
-                          {p.notes && (
-                            <p className="text-slate-400 mt-0.5 truncate">{p.notes}</p>
-                          )}
+                          <span
+                            className={`font-mono font-semibold tabular-nums shrink-0 ${
+                              isEstorno ? 'text-sky-300' : 'text-emerald-400'
+                            }`}
+                          >
+                            {isEstorno ? '−' : ''}
+                            {formatBRL(p.amountCents)}
+                          </span>
                         </div>
-                        <span className="font-mono font-semibold text-emerald-400 tabular-nums shrink-0">
-                          {formatBRL(p.amountCents)}
-                        </span>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
               </div>
@@ -1076,6 +1389,18 @@ export const SupplierExpensesPanel: React.FC<SupplierExpensesPanelProps> = ({
         variant="danger"
         onConfirm={handleConfirmDelete}
         onCancel={() => setDeleteTarget(null)}
+      />
+
+      <ConfirmDialog
+        open={Boolean(cancelTarget)}
+        title="Cancelar despesa de fornecedor?"
+        description={`A despesa "${cancelTarget?.expense.supplierName} — ${cancelTarget?.expense.description}" sairá de Contas a Pagar preservando os pagamentos e eventual estorno no histórico.`}
+        confirmLabel="Cancelar despesa"
+        variant="warning"
+        reasonRequired
+        reasonFieldLabel="Motivo do cancelamento"
+        onConfirm={handleConfirmCancelExpense}
+        onCancel={() => setCancelTarget(null)}
       />
     </div>
   );

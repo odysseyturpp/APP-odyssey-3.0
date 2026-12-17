@@ -11,6 +11,7 @@ import {
   getAdaptiveSaleStatusLabel,
 } from '../../domain/agencyEngine';
 import { formatBRL } from '../../domain/money';
+import { todayISO } from '../../domain/dates';
 import { defaultAgencyService } from '../../services/agencyService';
 import { MoneyInput } from '../ui/MoneyInput';
 import { useToast } from '../ui/Feedback';
@@ -48,6 +49,7 @@ export const AgencyConvertToSaleModal: React.FC<AgencyConvertToSaleModalProps> =
   const [locator, setLocator] = useState('');
   const [confirmationCode, setConfirmationCode] = useState('');
   const [notes, setNotes] = useState('');
+  const [draftConfirmed, setDraftConfirmed] = useState(false);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
 
@@ -55,6 +57,7 @@ export const AgencyConvertToSaleModal: React.FC<AgencyConvertToSaleModalProps> =
     if (!open) return;
     setError('');
     setSaving(false);
+    setDraftConfirmed(false);
 
     if (quote) {
       setTargetStatus('venda_aprovada');
@@ -90,12 +93,28 @@ export const AgencyConvertToSaleModal: React.FC<AgencyConvertToSaleModalProps> =
   const activeItem = quote || operation;
   if (!open || !activeItem) return null;
 
+  const isBlockedQuote = Boolean(
+    quote &&
+      (quote.status === 'recusada' ||
+        quote.status === 'expirada' ||
+        (quote.validUntil && quote.validUntil < todayISO()))
+  );
+  const isDraftQuote = Boolean(quote && quote.status === 'em_elaboracao');
+
   const profitCents = salePriceCents - supplierCostCents;
   const marginPercent =
     salePriceCents > 0 ? Number(((profitCents / salePriceCents) * 100).toFixed(1)) : 0;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isBlockedQuote) {
+      setError('Esta cotação está recusada ou expirada. Renove a validade ou duplique a proposta antes de converter em venda.');
+      return;
+    }
+    if (isDraftQuote && !draftConfirmed) {
+      setError('Confirme que deseja converter uma cotação ainda em elaboração antes de continuar.');
+      return;
+    }
     setSaving(true);
     setError('');
 
@@ -114,6 +133,8 @@ export const AgencyConvertToSaleModal: React.FC<AgencyConvertToSaleModalProps> =
           locator,
           confirmationCode,
           notes,
+          requireReviewedStatus: true,
+          draftConversionConfirmed: draftConfirmed,
         })
       : await defaultAgencyService.convertQuoteToSale({
           operationId: operation!.id,
@@ -188,6 +209,28 @@ export const AgencyConvertToSaleModal: React.FC<AgencyConvertToSaleModalProps> =
           {error && (
             <div className="rounded-lg bg-red-500/15 border border-red-400/30 text-red-200 text-xs px-3 py-2">
               {error}
+            </div>
+          )}
+
+          {isBlockedQuote && (
+            <div className="rounded-lg bg-red-500/15 border border-red-400/35 text-red-200 text-xs px-3 py-2.5">
+              Conversão bloqueada: cotações recusadas ou com validade expirada não podem virar venda diretamente. Revise a validade ou duplique a cotação.
+            </div>
+          )}
+
+          {!isBlockedQuote && isDraftQuote && (
+            <div className="rounded-lg bg-amber-500/15 border border-amber-400/30 text-amber-200 text-xs px-3 py-2.5 space-y-2">
+              <p>
+                Esta cotação ainda está com status <strong>Em elaboração</strong>. Confira os valores finais e confirme abaixo para converter em venda.
+              </p>
+              <label className="inline-flex items-center gap-2 text-amber-100 cursor-pointer font-medium">
+                <input
+                  type="checkbox"
+                  checked={draftConfirmed}
+                  onChange={(e) => setDraftConfirmed(e.target.checked)}
+                />
+                Confirmo a conversão desta cotação ainda em elaboração
+              </label>
             </div>
           )}
 
@@ -347,8 +390,8 @@ export const AgencyConvertToSaleModal: React.FC<AgencyConvertToSaleModalProps> =
           </button>
           <button
             type="submit"
-            disabled={saving}
-            className="odyssey-btn-primary w-full sm:w-auto h-10 sm:h-9 px-5 text-xs"
+            disabled={saving || isBlockedQuote || (isDraftQuote && !draftConfirmed)}
+            className="odyssey-btn-primary w-full sm:w-auto h-10 sm:h-9 px-5 text-xs disabled:opacity-50"
           >
             {saving ? 'Convertendo...' : 'Confirmar conversão em venda'}
           </button>

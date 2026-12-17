@@ -111,6 +111,12 @@ export interface PricingConfig {
   simulatedMix?: PassengerCategoryMix | null;
 }
 
+export type SupplierRecoveryStatus =
+  | 'nenhum'
+  | 'solicitado'
+  | 'parcial'
+  | 'integral';
+
 export interface Excursion {
   id: string;
   name: string;
@@ -139,6 +145,9 @@ export interface Excursion {
   closedAt?: string;
   cancellationReason?: string;
   cancelledAt?: string;
+  supplierRefundStatus?: SupplierRecoveryStatus;
+  supplierCreditCents?: number;
+  supplierRefundNotes?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -491,7 +500,8 @@ export type SupplierExpenseStatus =
   | 'pendente'
   | 'parcialmente_pago'
   | 'pago'
-  | 'vencido';
+  | 'vencido'
+  | 'cancelado';
 
 export type SupplierPaymentMethod =
   | 'pix'
@@ -513,6 +523,11 @@ export interface SupplierExpense {
   dueDate: string;
   installments?: SupplierExpenseInstallment[];
   notes: string;
+  cancelledAt?: string;
+  cancellationReason?: string;
+  supplierRefundStatus?: SupplierRecoveryStatus;
+  supplierCreditCents?: number;
+  supplierRefundNotes?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -521,23 +536,39 @@ export interface SupplierPayment {
   id: string;
   excursionId: string;
   expenseId: string;
+  type?: 'pagamento' | 'estorno';
   amountCents: number;
   paidDate: string;
   method: SupplierPaymentMethod;
   notes: string;
+  reversedPaymentId?: string;
+  reason?: string;
   createdAt: string;
+}
+
+export interface RefundableSupplierPayment {
+  paymentId: string;
+  paidDate: string;
+  method: SupplierPaymentMethod;
+  notes: string;
+  originalAmountCents: number;
+  refundedAmountCents: number;
+  availableToRefundCents: number;
 }
 
 export interface SupplierExpenseSummary {
   expense: SupplierExpense;
   contractedAmountCents: number;
   totalPaidCents: number;
+  grossPaidCents?: number;
+  totalRefundedCents?: number;
   remainingBalanceCents: number;
   nextDueDate: string;
   status: SupplierExpenseStatus;
   isOverdue: boolean;
   isDueSoon: boolean;
   payments: SupplierPayment[];
+  refundablePayments?: RefundableSupplierPayment[];
 }
 
 export interface ExcursionClosingSummary {
@@ -672,6 +703,10 @@ export interface AgencyInquiry {
   followUpHistory: AgencyFollowUp[];
   linkedQuoteIds: string[];
   linkedOperationId?: string;
+  lossReason?: string;
+  lossNotes?: string;
+  archivedAt?: string;
+  archiveReason?: string;
   history: AgencyHistoryEntry[];
   createdAt: string;
   updatedAt: string;
@@ -702,6 +737,7 @@ export interface AgencyQuote {
   status: AgencyQuoteStatus;
   notes: string;
   convertedOperationId?: string;
+  duplicatedFromQuoteId?: string;
   history: AgencyHistoryEntry[];
   createdAt: string;
   updatedAt: string;
@@ -809,6 +845,7 @@ export type AgencyHistoryEventType =
   | 'pagamento_cliente'
   | 'estorno_cliente'
   | 'pagamento_fornecedor'
+  | 'estorno_fornecedor'
   | 'documento'
   | 'cancelamento';
 
@@ -818,6 +855,19 @@ export interface AgencyHistoryEntry {
   type: AgencyHistoryEventType;
   title: string;
   details?: string;
+}
+
+export interface AgencySupplierAllocation {
+  id: string;
+  componentId?: string;
+  componentType?: PackageComponentType;
+  title: string;
+  supplierId?: string;
+  supplierName: string;
+  appliedCommercialTerms?: SupplierAppliedTermsSnapshot;
+  contractedCostCents: number;
+  dueDate: string;
+  notes?: string;
 }
 
 export interface AgencyOperation {
@@ -835,10 +885,12 @@ export interface AgencyOperation {
   destination: string;
   travelStartDate: string;
   travelEndDate: string;
+  clientDueDate?: string;
   travelersCount?: number;
   supplierId?: string;
   supplierName: string;
   appliedCommercialTerms?: SupplierAppliedTermsSnapshot;
+  supplierAllocations?: AgencySupplierAllocation[];
   assignedTo?: string;
   status: AgencyOperationStatus;
   /** False = cotação/negociação; True = venda confirmada/convertida */
@@ -857,6 +909,9 @@ export interface AgencyOperation {
   convertedToSaleAt?: string;
   cancelledAt?: string;
   cancellationReason?: string;
+  supplierRefundStatus?: SupplierRecoveryStatus;
+  supplierCreditCents?: number;
+  supplierRefundNotes?: string;
   packageId?: string;
   packageCode?: string;
   appliedPackageSnapshot?: TravelPackageAppliedSnapshot;
@@ -879,10 +934,14 @@ export interface AgencyClientPayment {
 export interface AgencySupplierPayment {
   id: string;
   operationId: string;
+  type?: 'pagamento' | 'estorno';
   amountCents: number;
   paidDate: string;
   method: AgencyPaymentMethod;
   notes: string;
+  reversedPaymentId?: string;
+  reason?: string;
+  allocationId?: string;
   createdAt: string;
 }
 
@@ -912,6 +971,28 @@ export interface AgencyRefundableClientPayment {
   availableToRefundCents: number;
 }
 
+export interface AgencyRefundableSupplierPayment {
+  paymentId: string;
+  paidDate: string;
+  method: AgencyPaymentMethod;
+  notes: string;
+  allocationId?: string;
+  originalAmountCents: number;
+  refundedAmountCents: number;
+  availableToRefundCents: number;
+}
+
+export interface AgencySupplierAllocationSummary {
+  allocation: AgencySupplierAllocation;
+  grossPaidCents: number;
+  refundedCents: number;
+  netPaidCents: number;
+  pendingBalanceCents: number;
+  status: AgencySupplierPaymentStatus;
+  isOverdue: boolean;
+  payments: AgencySupplierPayment[];
+}
+
 export interface AgencyOperationFinancialSummary {
   operation: AgencyOperation;
   isActiveSale: boolean;
@@ -936,10 +1017,15 @@ export interface AgencyOperationFinancialSummary {
   /** Financeiro do fornecedor */
   supplierContractedCents: number;
   supplierPaidCents: number;
+  supplierGrossPaidCents?: number;
+  supplierTotalRefundedCents?: number;
   supplierPendingBalanceCents: number;
   supplierPaymentStatus: AgencySupplierPaymentStatus;
   isSupplierOverdue: boolean;
   supplierPayments: AgencySupplierPayment[];
+  refundableSupplierPayments?: AgencyRefundableSupplierPayment[];
+  supplierAllocationSummaries?: AgencySupplierAllocationSummary[];
+  cancelledImpactCents?: number;
 }
 
 export interface AgencyDashboardSummary {

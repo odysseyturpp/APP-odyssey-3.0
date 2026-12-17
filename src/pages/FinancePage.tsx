@@ -1173,139 +1173,177 @@ export const FinancePage: React.FC<FinancePageProps> = ({
                         </tr>
                       </thead>
                       <tbody>
-                        {report.payables.map((pay) => (
-                          <tr key={pay.id}>
-                            <td>
-                              <span className="text-xs font-medium text-sky-300 block">
-                                {pay.originLabel}
-                              </span>
-                              <small>{pay.category}</small>
-                            </td>
-                            <td>
-                              {pay.title}
-                              <small>{pay.statusLabel}</small>
-                            </td>
-                            <td>{pay.counterpartyName}</td>
-                            <td className="font-mono whitespace-nowrap">
-                              {pay.dueDate ? formatDateBR(pay.dueDate) : 'Sem vencimento'}
-                              {pay.isOverdue && (
-                                <small className="text-red-300 font-sans">Vencido</small>
-                              )}
-                              {!pay.isOverdue && pay.isDueSoon && (
-                                <small className="text-amber-300 font-sans">Vence em breve</small>
-                              )}
-                            </td>
-                            <td className="text-right font-mono tabular-nums">
-                              {formatBRL(pay.totalCents)}
-                            </td>
-                            <td className="text-right font-mono text-emerald-400 tabular-nums">
-                              {formatBRL(pay.paidCents)}
-                            </td>
-                            <td
-                              className={`text-right font-mono font-semibold tabular-nums ${
-                                pay.isOverdue ? 'text-red-400' : 'text-amber-300'
-                              }`}
-                            >
-                              {formatBRL(pay.pendingCents)}
-                            </td>
-                            <td className="text-right whitespace-nowrap">
-                              <div className="inline-flex items-center gap-1.5">
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setSettlementTarget({ kind: 'payable', item: pay })
-                                  }
-                                  className="odyssey-btn-primary h-7 px-2.5 text-[11px]"
-                                >
-                                  Pagar
-                                </button>
-                                {pay.origin !== 'manual' && (
+                        {report.payables.map((pay) => {
+                          const isRefundPayable =
+                            pay.payableKind === 'devolucao_cliente';
+                          return (
+                            <tr key={pay.id}>
+                              <td>
+                                <span className="text-xs font-medium text-sky-300 block">
+                                  {pay.originLabel}
+                                </span>
+                                <small>{pay.category}</small>
+                              </td>
+                              <td>
+                                {pay.title}
+                                <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+                                  {isRefundPayable ? (
+                                    <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-red-500/15 border border-red-400/25 text-[10px] font-medium text-red-300">
+                                      Devolução pendente
+                                    </span>
+                                  ) : (
+                                    <small>{pay.statusLabel}</small>
+                                  )}
+                                </div>
+                              </td>
+                              <td>{pay.counterpartyName}</td>
+                              <td className="font-mono whitespace-nowrap">
+                                {pay.dueDate ? formatDateBR(pay.dueDate) : 'Sem vencimento'}
+                                {pay.isOverdue && (
+                                  <small className="text-red-300 font-sans">Vencido</small>
+                                )}
+                                {!pay.isOverdue && pay.isDueSoon && (
+                                  <small className="text-amber-300 font-sans">Vence em breve</small>
+                                )}
+                              </td>
+                              <td className="text-right font-mono tabular-nums">
+                                {formatBRL(pay.totalCents)}
+                              </td>
+                              <td className="text-right font-mono text-emerald-400 tabular-nums">
+                                {formatBRL(pay.paidCents)}
+                              </td>
+                              <td
+                                className={`text-right font-mono font-semibold tabular-nums ${
+                                  pay.isOverdue || isRefundPayable
+                                    ? 'text-red-400'
+                                    : 'text-amber-300'
+                                }`}
+                              >
+                                {formatBRL(pay.pendingCents)}
+                              </td>
+                              <td className="text-right whitespace-nowrap">
+                                <div className="inline-flex items-center gap-1.5">
                                   <button
                                     type="button"
-                                    onClick={() => handleOpenSource(pay.sourceRef)}
-                                    className="h-7 w-7 rounded-md border border-white/10 inline-flex items-center justify-center text-sky-300 hover:bg-white/10"
-                                    title="Abrir na origem"
+                                    onClick={() =>
+                                      setSettlementTarget({ kind: 'payable', item: pay })
+                                    }
+                                    className={
+                                      isRefundPayable
+                                        ? 'odyssey-btn-danger h-7 px-2.5 text-[11px]'
+                                        : 'odyssey-btn-primary h-7 px-2.5 text-[11px]'
+                                    }
                                   >
-                                    <ExternalLink className="w-3 h-3" />
+                                    {isRefundPayable ? 'Devolver' : 'Pagar'}
                                   </button>
-                                )}
-                              </div>
-                            </td>
-                          </tr>
-                        ))}
+                                  {pay.origin !== 'manual' && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleOpenSource(pay.sourceRef)}
+                                      className="h-7 w-7 rounded-md border border-white/10 inline-flex items-center justify-center text-sky-300 hover:bg-white/10"
+                                      title="Abrir na origem"
+                                    >
+                                      <ExternalLink className="w-3 h-3" />
+                                    </button>
+                                  )}
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
                       </tbody>
                     </table>
                   </div>
 
                   <div className="occupancy-mobile-list">
-                    {report.payables.map((pay) => (
-                      <div key={pay.id} className="occupancy-mobile-card space-y-2">
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="min-w-0">
-                            <span className="text-[11px] font-medium text-sky-300 block">
-                              {pay.originLabel} · {pay.category}
+                    {report.payables.map((pay) => {
+                      const isRefundPayable =
+                        pay.payableKind === 'devolucao_cliente';
+                      return (
+                        <div key={pay.id} className="occupancy-mobile-card space-y-2">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <span className="text-[11px] font-medium text-sky-300 block">
+                                {pay.originLabel} · {pay.category}
+                              </span>
+                              <span className="text-xs font-semibold text-white block truncate">
+                                {pay.title}
+                              </span>
+                              <span className="text-[11px] text-slate-400 block truncate">
+                                {pay.counterpartyName} ·{' '}
+                                {isRefundPayable ? 'Devolução pendente' : pay.statusLabel}
+                              </span>
+                            </div>
+                            <div className="text-right shrink-0">
+                              <strong
+                                className={`font-mono text-xs tabular-nums block ${
+                                  pay.isOverdue || isRefundPayable
+                                    ? 'text-red-400'
+                                    : 'text-amber-300'
+                                }`}
+                              >
+                                {formatBRL(pay.pendingCents)}
+                              </strong>
+                              {isRefundPayable && (
+                                <span className="inline-block mt-0.5 px-1.5 py-0.5 rounded bg-red-500/15 border border-red-400/25 text-[10px] text-red-300 font-medium">
+                                  Devolução pendente
+                                </span>
+                              )}
+                              {!isRefundPayable && pay.isOverdue && (
+                                <span className="text-[10px] text-red-300 font-medium">
+                                  Vencido
+                                </span>
+                              )}
+                              {!isRefundPayable && !pay.isOverdue && pay.isDueSoon && (
+                                <span className="text-[10px] text-amber-300 font-medium">
+                                  Vence em breve
+                                </span>
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-slate-400 tabular-nums">
+                            <span>
+                              {isRefundPayable ? 'Recebido' : 'Contr.'}{' '}
+                              {formatBRL(pay.totalCents)}
                             </span>
-                            <span className="text-xs font-semibold text-white block truncate">
-                              {pay.title}
+                            <span className="text-emerald-400">
+                              {isRefundPayable ? 'Estorn.' : 'Pago'}{' '}
+                              {formatBRL(pay.paidCents)}
                             </span>
-                            <span className="text-[11px] text-slate-400 block truncate">
-                              {pay.counterpartyName} · {pay.statusLabel}
+                            <span>
+                              Venc. {pay.dueDate ? formatDateBR(pay.dueDate) : 'Sem venc.'}
                             </span>
                           </div>
-                          <div className="text-right shrink-0">
-                            <strong
-                              className={`font-mono text-xs tabular-nums block ${
-                                pay.isOverdue ? 'text-red-400' : 'text-amber-300'
-                              }`}
-                            >
-                              {formatBRL(pay.pendingCents)}
-                            </strong>
-                            {pay.isOverdue && (
-                              <span className="text-[10px] text-red-300 font-medium">
-                                Vencido
-                              </span>
-                            )}
-                            {!pay.isOverdue && pay.isDueSoon && (
-                              <span className="text-[10px] text-amber-300 font-medium">
-                                Vence em breve
-                              </span>
-                            )}
-                          </div>
-                        </div>
 
-                        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-slate-400 tabular-nums">
-                          <span>Contr. {formatBRL(pay.totalCents)}</span>
-                          <span className="text-emerald-400">
-                            Pago {formatBRL(pay.paidCents)}
-                          </span>
-                          <span>
-                            Venc. {pay.dueDate ? formatDateBR(pay.dueDate) : 'Sem venc.'}
-                          </span>
-                        </div>
-
-                        <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-white/10">
-                          {pay.origin !== 'manual' && (
+                          <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-white/10">
+                            {pay.origin !== 'manual' && (
+                              <button
+                                type="button"
+                                onClick={() => handleOpenSource(pay.sourceRef)}
+                                className="odyssey-btn-outline h-8 px-2.5 text-[11px]"
+                              >
+                                <ExternalLink className="w-3 h-3" />
+                                Abrir origem
+                              </button>
+                            )}
                             <button
                               type="button"
-                              onClick={() => handleOpenSource(pay.sourceRef)}
-                              className="odyssey-btn-outline h-8 px-2.5 text-[11px]"
+                              onClick={() =>
+                                setSettlementTarget({ kind: 'payable', item: pay })
+                              }
+                              className={`${
+                                isRefundPayable
+                                  ? 'odyssey-btn-danger'
+                                  : 'odyssey-btn-primary'
+                              } h-8 px-3 text-[11px] flex-1 sm:flex-none`}
                             >
-                              <ExternalLink className="w-3 h-3" />
-                              Abrir origem
+                              {isRefundPayable ? 'Devolver' : 'Pagar'}
                             </button>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setSettlementTarget({ kind: 'payable', item: pay })
-                            }
-                            className="odyssey-btn-primary h-8 px-3 text-[11px] flex-1 sm:flex-none"
-                          >
-                            Pagar
-                          </button>
+                          </div>
                         </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 </>
               )}

@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
+  AlertTriangle,
   CheckCircle2,
   Landmark,
   Receipt,
@@ -13,10 +14,12 @@ import {
   Excursion,
   ExcursionClosingSummary,
   ExcursionLifecycleStatus,
+  SupplierRecoveryStatus,
 } from '../../types/domain';
 import { defaultExcursionService } from '../../services/excursionService';
 import { normalizeExcursionStatus } from '../../domain/dates';
 import { formatBRL } from '../../domain/money';
+import { MoneyInput } from '../ui/MoneyInput';
 import { ExcursionLifecycleBadge, useToast } from '../ui/Feedback';
 
 interface ExcursionClosingPanelProps {
@@ -39,10 +42,52 @@ export const ExcursionClosingPanel: React.FC<ExcursionClosingPanelProps> = ({
   const [closingNotes, setClosingNotes] = useState(excursion.closingNotes || '');
   const [saving, setSaving] = useState(false);
 
+  const [refundStatus, setRefundStatus] = useState<SupplierRecoveryStatus>(
+    excursion.supplierRefundStatus || 'nenhum'
+  );
+  const [creditCents, setCreditCents] = useState<number>(
+    excursion.supplierCreditCents || 0
+  );
+  const [refundNotes, setRefundNotes] = useState<string>(
+    excursion.supplierRefundNotes || ''
+  );
+  const [savingRecovery, setSavingRecovery] = useState(false);
+
+  useEffect(() => {
+    setStatus(normalizeExcursionStatus(excursion.status));
+    setClosingNotes(excursion.closingNotes || '');
+    setRefundStatus(excursion.supplierRefundStatus || 'nenhum');
+    setCreditCents(excursion.supplierCreditCents || 0);
+    setRefundNotes(excursion.supplierRefundNotes || '');
+  }, [excursion]);
+
   const marginPercent =
     closing.consolidatedRevenueCents > 0
       ? (closing.estimatedResultCents / closing.consolidatedRevenueCents) * 100
       : 0;
+
+  const isCancelledExcursion =
+    excursion.status === 'cancelada' || lifecycleStatus === 'cancelada';
+  const unrecoveredLossCents = Math.max(0, closing.cashPaidCents - creditCents);
+
+  const handleSaveRecovery = async () => {
+    setSavingRecovery(true);
+    const res = await defaultExcursionService.updateCancelledExcursionRecovery(
+      excursion.id,
+      {
+        supplierRefundStatus: refundStatus,
+        supplierCreditCents: creditCents,
+        supplierRefundNotes: refundNotes,
+      }
+    );
+    setSavingRecovery(false);
+    if (res.error) {
+      showToast('error', 'Erro ao salvar recuperação', res.error);
+      return;
+    }
+    showToast('success', 'Recuperação junto a fornecedores atualizada');
+    await onRefresh();
+  };
 
   const handleSaveClosing = async (targetStatus: ExcursionLifecycleStatus) => {
     setSaving(true);
@@ -276,6 +321,83 @@ export const ExcursionClosingPanel: React.FC<ExcursionClosingPanelProps> = ({
           </div>
         </section>
       </div>
+
+      {isCancelledExcursion && (
+        <section className="content-band border-amber-400/25! bg-amber-500/[0.05]! space-y-4">
+          <div className="border-b border-white/10 pb-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div className="flex items-start gap-2.5">
+              <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+              <div>
+                <h3 className="font-display text-base font-semibold text-white">
+                  Recuperação de valores pagos a fornecedores
+                </h3>
+                <p className="text-xs text-slate-300">
+                  Controle créditos, reembolsos negociados e perda líquida não recuperada desta excursão cancelada.
+                </p>
+              </div>
+            </div>
+            <div className="text-xs font-mono tabular-nums text-right shrink-0">
+              <span className="text-slate-400 block">Perda líquida não recuperada</span>
+              <strong className={unrecoveredLossCents > 0 ? 'text-red-400' : 'text-emerald-400'}>
+                {formatBRL(unrecoveredLossCents)}
+              </strong>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
+            <div>
+              <label className="block font-medium text-slate-300 mb-1">
+                Situação da recuperação
+              </label>
+              <select
+                value={refundStatus}
+                onChange={(e) =>
+                  setRefundStatus(e.target.value as SupplierRecoveryStatus)
+                }
+                className="odyssey-select"
+              >
+                <option value="nenhum">Sem recuperação / perda integral</option>
+                <option value="solicitado">Reembolso/crédito solicitado</option>
+                <option value="parcial">Recuperação parcial</option>
+                <option value="integral">Recuperação integral</option>
+              </select>
+            </div>
+            <div>
+              <label className="block font-medium text-slate-300 mb-1">
+                Valor recuperado / crédito obtido (R$)
+              </label>
+              <MoneyInput valueCents={creditCents} onChangeCents={setCreditCents} />
+              <p className="mt-1 text-[11px] text-slate-400 font-mono">
+                Pago em caixa aos fornecedores: {formatBRL(closing.cashPaidCents)}
+              </p>
+            </div>
+            <div>
+              <label className="block font-medium text-slate-300 mb-1">
+                Observações do acordo
+              </label>
+              <input
+                type="text"
+                value={refundNotes}
+                onChange={(e) => setRefundNotes(e.target.value)}
+                placeholder="Carta de crédito, prazo ou multa..."
+                className="odyssey-input"
+              />
+            </div>
+          </div>
+
+          <div className="flex justify-end">
+            <button
+              type="button"
+              disabled={savingRecovery}
+              onClick={handleSaveRecovery}
+              className="odyssey-btn-primary h-9 px-4 text-xs"
+            >
+              <Save className="w-3.5 h-3.5" />
+              {savingRecovery ? 'Salvando...' : 'Salvar recuperação de fornecedores'}
+            </button>
+          </div>
+        </section>
+      )}
 
       {/* Evolução Operacional e Observações Finais (Seção 10) */}
       <section className="content-band space-y-4">

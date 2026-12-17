@@ -5,7 +5,7 @@ import {
 import { AGENCY_PAYMENT_METHOD_LABELS } from './agencyEngine';
 import { formatDateBR } from './dates';
 import { formatBRL } from './money';
-import { formatCPF } from './rules';
+import { formatCPF, maskCPF } from './rules';
 import { DirectPassengerSummary } from '../types/domain';
 
 function sanitizeCsvCell(raw: string | number | undefined | null): string {
@@ -78,7 +78,8 @@ const DIRECT_BLOCK_STATUS_TEXT: Record<string, string> = {
 
 export function buildDirectPassengersCsv(
   excursionName: string,
-  summaries: DirectPassengerSummary[]
+  summaries: DirectPassengerSummary[],
+  options?: { includeUnmaskedCpf?: boolean }
 ): string {
   const sorted = [...summaries].sort((a, b) => {
     const numA = Number(a.passenger.seatNumber);
@@ -102,13 +103,15 @@ export function buildDirectPassengersCsv(
     'Observações',
   ];
 
+  const includeUnmasked = Boolean(options?.includeUnmaskedCpf);
+
   const rows = sorted.map((s) => {
     const p = s.passenger;
     return [
       excursionName,
       p.seatNumber || '—',
       p.fullName,
-      p.cpf ? formatCPF(p.cpf) : '',
+      p.cpf ? (includeUnmasked ? formatCPF(p.cpf) : maskCPF(p.cpf)) : '',
       p.whatsapp || '',
       p.hasLapChild ? p.lapChildName || 'Sim' : 'Não',
       formatBRL(s.chargedCents),
@@ -224,7 +227,11 @@ export function buildFinanceCsv(
       formatBRL(p.totalCents),
       formatBRL(p.paidCents),
       formatBRL(p.pendingCents),
-      p.isOverdue ? 'Vencida' : 'Em aberto',
+      p.payableKind === 'devolucao_cliente'
+        ? 'Devolução pendente'
+        : p.isOverdue
+          ? 'Vencida'
+          : 'Em aberto',
     ]);
     return buildCsvContent(headers, rows);
   }

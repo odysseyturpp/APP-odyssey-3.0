@@ -12,10 +12,12 @@ import { generateId } from '../repositories/localStorageDb';
 import {
   computeContractedValueCents,
   computeParticipantFinancialSummary,
+  normalizeCPF,
   normalizeSeatNumber,
   validatePaymentTransaction,
   validateSeatAllocation,
 } from '../domain/rules';
+import { findActiveCpfConflictInExcursion } from '../domain/closingEngine';
 import { todayISO } from '../domain/dates';
 
 export interface ParticipantDraftInput {
@@ -78,9 +80,10 @@ export class ReservationService {
         return { error: 'Adicione pelo menos um participante à reserva.' };
       }
 
-      const [existingReservations, existingParticipants] = await Promise.all([
+      const [existingReservations, existingParticipants, existingDirectPassengers] = await Promise.all([
         repos.reservations.getReservationsByExcursion(input.excursionId),
         repos.reservations.getParticipantsByExcursion(input.excursionId),
+        repos.directPassengers.getByExcursionId(input.excursionId),
       ]);
 
       const now = new Date().toISOString();
@@ -98,12 +101,34 @@ export class ReservationService {
 
       const newParticipants: Participant[] = [];
       const seenSeatsInBatch = new Set<string>();
+      const seenCpfsInBatch = new Set<string>();
       const simulatedReservations = [...existingReservations, reservation];
       const simulatedParticipants = [...existingParticipants];
 
       for (const pInput of input.participants) {
         if (!pInput.fullName.trim()) {
           return { error: 'Todos os participantes devem ter nome informado.' };
+        }
+
+        const pCpfDigits = normalizeCPF(pInput.cpf);
+        if (pCpfDigits && input.status !== 'cancelada') {
+          if (seenCpfsInBatch.has(pCpfDigits)) {
+            return {
+              error: `O CPF de ${pInput.fullName} foi informado para mais de um participante nesta reserva.`,
+            };
+          }
+          seenCpfsInBatch.add(pCpfDigits);
+          const conflict = findActiveCpfConflictInExcursion({
+            cpf: pCpfDigits,
+            directPassengers: existingDirectPassengers,
+            reservations: existingReservations,
+            participants: existingParticipants,
+          });
+          if (conflict) {
+            return {
+              error: `Este CPF já está cadastrado nesta excursão para ${conflict.conflictName}.`,
+            };
+          }
         }
 
         const normalizedSeat =
@@ -214,14 +239,34 @@ export class ReservationService {
       const excursion = await repos.excursions.getById(reservation.excursionId);
       if (!excursion) return { error: 'Excursão não encontrada.' };
 
-      const [allRes, allPart] = await Promise.all([
+      const [allRes, allPart, allDirect] = await Promise.all([
         repos.reservations.getReservationsByExcursion(reservation.excursionId),
         repos.reservations.getParticipantsByExcursion(reservation.excursionId),
+        repos.directPassengers.getByExcursionId(reservation.excursionId),
       ]);
 
       const resParticipants = allPart.filter((p) => p.reservationId === reservationId);
 
-      // Se reativar de cancelada/lista de espera para pendente/confirmada, validar capacidade
+      // Se reativar de cancelada/lista de espera para pendente/confirmada, validar capacidade e CPF ativo
+      if (newStatus !== 'cancelada' && reservation.status === 'cancelada') {
+        for (const p of resParticipants) {
+          if (normalizeCPF(p.cpf)) {
+            const cpfConflict = findActiveCpfConflictInExcursion({
+              cpf: p.cpf,
+              directPassengers: allDirect,
+              reservations: allRes,
+              participants: allPart,
+              ignoreReservationId: reservationId,
+            });
+            if (cpfConflict) {
+              return {
+                error: `Não é possível reativar a reserva: o CPF de ${p.fullName} já está ativo nesta excursão para ${cpfConflict.conflictName}.`,
+              };
+            }
+          }
+        }
+      }
+
       if (
         (newStatus === 'confirmada' || newStatus === 'pendente') &&
         (reservation.status === 'cancelada' || reservation.status === 'lista_espera')
@@ -325,10 +370,27 @@ export class ReservationService {
       return { error: 'Reserva ou excursão associada não encontrada.' };
     }
 
-    const [allRes, allPart] = await Promise.all([
+    const [allRes, allPart, allDirect] = await Promise.all([
       this.repos.reservations.getReservationsByExcursion(existing.excursionId),
       this.repos.reservations.getParticipantsByExcursion(existing.excursionId),
+      this.repos.directPassengers.getByExcursionId(existing.excursionId),
     ]);
+
+    const nextCpf = normalizeCPF(updates.cpf ?? existing.cpf);
+    if (nextCpf && reservation.status !== 'cancelada') {
+      const cpfConflict = findActiveCpfConflictInExcursion({
+        cpf: nextCpf,
+        directPassengers: allDirect,
+        reservations: allRes,
+        participants: allPart,
+        ignoreParticipantId: existing.id,
+      });
+      if (cpfConflict) {
+        return {
+          error: `Este CPF já está cadastrado nesta excursão para ${cpfConflict.conflictName}.`,
+        };
+      }
+    }
 
     const nextOccupiesSeat = updates.occupiesSeat ?? existing.occupiesSeat;
     const nextSeatNumber =
@@ -443,6 +505,8 @@ export class ReservationService {
       type: params.type,
       amountCents: params.amountCents,
       reversedTransactionId: params.reversedTransactionId,
+      description: params.description,
+      notes: params.notes,
     });
 
     if (!validation.valid) {
@@ -460,7 +524,7 @@ export class ReservationService {
       method: params.method,
       description:
         params.description.trim() ||
-        (params.type === 'pagamento' ? 'Recebimento de parcela' : 'Estorno registrado'),
+        (params.type === 'pagamento' ? 'Recebimento de parcela' : params.notes?.trim() || ''),
       notes: (params.notes || '').trim(),
       reversedTransactionId: params.reversedTransactionId,
       createdAt: new Date().toISOString(),

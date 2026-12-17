@@ -25,6 +25,16 @@ export function formatCPF(cpf: string): string {
   return `${digits.slice(0, 3)}.${digits.slice(3, 6)}.${digits.slice(6, 9)}-${digits.slice(9)}`;
 }
 
+export function maskCPF(cpf: string): string {
+  const digits = normalizeCPF(cpf);
+  if (!digits) return '';
+  if (digits.length === 11) {
+    return `***.${digits.slice(3, 6)}.${digits.slice(6, 9)}-**`;
+  }
+  const visible = digits.slice(3, Math.max(3, digits.length - 2));
+  return `***${visible || '***'}**`;
+}
+
 /**
  * Validacao basica de CPF (11 digitos validos e digitos verificadores).
  */
@@ -483,8 +493,10 @@ export function validatePaymentTransaction(params: {
   type: 'pagamento' | 'estorno';
   amountCents: number;
   reversedTransactionId?: string;
+  description?: string;
+  notes?: string;
 }): { valid: boolean; error?: string } {
-  const { summary, type, amountCents, reversedTransactionId } = params;
+  const { summary, type, amountCents, reversedTransactionId, description, notes } = params;
   if (!Number.isInteger(amountCents) || amountCents <= 0) {
     return { valid: false, error: 'O valor da movimentação deve ser maior que zero.' };
   }
@@ -516,6 +528,12 @@ export function validatePaymentTransaction(params: {
       };
     }
   } else {
+    if (!(description || '').trim() && !(notes || '').trim()) {
+      return {
+        valid: false,
+        error: 'Informe o motivo ou descrição do estorno para registro de auditoria.',
+      };
+    }
     if (!reversedTransactionId) {
       return {
         valid: false,

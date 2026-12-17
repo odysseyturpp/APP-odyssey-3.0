@@ -49,7 +49,10 @@ import { SupplierService } from '../services/supplierService';
 import { PackageService } from '../services/packageService';
 import { FinanceService } from '../services/financeService';
 import { StorageService } from '../services/storageService';
-import { computeTravelPackagePricing } from '../domain/packageEngine';
+import {
+  computePackageDateDuration,
+  computeTravelPackagePricing,
+} from '../domain/packageEngine';
 import {
   buildAppliedTermsSnapshot,
   isSupplierSelectableByDefault,
@@ -2633,6 +2636,11 @@ test('Reformulacao Modulo Excursoes — Testes 1 a 9 e compatibilidade de migrac
   assert.ok(reuseSeat.passenger);
 
   // TESTE 5: Repasses da plataforma Caravanas (somados uma unica vez, liquido de taxas)
+  await ctx.excursionService.saveExcursion({
+    ...editedA,
+    caravanasRegistered: true,
+    caravanasUrl: 'https://caravanas.com.br/excursao/olimpia-10',
+  });
   await ctx.managementService.saveCaravanasTransfer({
     excursionId: savedA.id,
     description: 'Repasse Lote 1',
@@ -5422,6 +5430,7 @@ test('Exclusao de passageiro/pagamentos na Excursao zera receitas no Financeiro 
   draft.modality = 'bate_e_volta';
   draft.primaryDestination = createManualDestination('Holambra', 'SP');
   draft.pricingConfig.currentSalePriceCents = 25000;
+  draft.caravanasRegistered = true;
   const excRes = await ctx.excursionService.saveExcursion(draft);
   assert.ok(excRes.excursion);
   const excId = excRes.excursion.id;
@@ -5577,6 +5586,7 @@ test('Exclusao definitiva forcada de excursao com passageiros, repasses e despes
   draft.modality = 'pernoite';
   draft.primaryDestination = createManualDestination('Campos do Jordão', 'SP');
   draft.pricingConfig.currentSalePriceCents = 45000;
+  draft.caravanasRegistered = true;
   const excRes = await ctx.excursionService.saveExcursion(draft);
   assert.ok(excRes.excursion);
   const excId = excRes.excursion.id;
@@ -5952,6 +5962,689 @@ test('Produtividade: duplicacao de excursao, exportacao CSV (Excel BR) e link Wh
   );
   assert.equal(buildWhatsAppUrl('12345'), null);
 });
+
+test('Auditoria 2.1: Devolucoes pendentes (Excursao e Agencia) aparecem em Contas a Pagar e quitacao via Financeiro sincroniza origem', async () => {
+  const ctx = createTestContext();
+
+  // 1. Excursão: passageiro direto paga sinal R$ 150,00 e tem bloqueio liberado sem estorno prévio
+  const draft = createEmptyExcursionDraft('2027-10-10');
+  draft.name = 'Excursão Aparecida Auditoria';
+  draft.primaryDestination = createManualDestination('Aparecida', 'SP');
+  draft.pricingConfig.currentSalePriceCents = 30000;
+  const exc = (await ctx.excursionService.saveExcursion(draft)).excursion!;
+
+  const pax = (
+    await ctx.managementService.saveDirectPassenger({
+      excursionId: exc.id,
+      fullName: 'Helena Costa',
+      cpf: '52998224725',
+      whatsapp: '18991230001',
+      seatNumber: '04',
+      chargedValueCents: 30000,
+      hasLapChild: false,
+      lapChildName: '',
+      lapChildNotes: '',
+      blockStatus: 'ativo',
+      notes: '',
+      initialPayment: {
+        amountCents: 15000,
+        date: '2027-09-01',
+        method: 'pix',
+        notes: 'Sinal inicial',
+      },
+    })
+  ).passenger!;
+
+  await ctx.managementService.updateDirectPassengerBlockStatus(pax.id, 'liberado');
+  const excDetailBefore = (await ctx.excursionService.getExcursionDetail(exc.id))!;
+  const paxSummaryBefore = excDetailBefore.directSummaries.find((s) => s.passenger.id === pax.id);
+  assert.equal(paxSummaryBefore?.pendingRefundCents, 15000);
+
+  // 2. Agência: venda de R$ 2.000,00 com recebimento R$ 800,00 cancelada sem estorno prévio
+  const op = (
+    await ctx.agencyService.saveOperation({
+      clientName: 'Paulo Ricardo',
+      clientPhone: '18998887766',
+      productType: 'hospedagem',
+      description: 'Resort Recife',
+      destination: 'Recife - PE',
+      status: 'venda_aprovada',
+      isSale: true,
+      salePriceCents: 200000,
+      supplierCostCents: 150000,
+      supplierName: 'Hotel Atlântico',
+      notes: '',
+    })
+  ).operation!;
+
+  await ctx.agencyService.addClientPaymentOrRefund({
+    operationId: op.id,
+    type: 'pagamento',
+    amountCents: 80000,
+    date: '2027-09-02',
+    method: 'pix',
+    notes: 'Entrada reserva',
+  });
+  await ctx.agencyService.changeOperationStatus(op.id, 'cancelada', {
+    cancellationReason: 'Desistência do cliente',
+  });
+
+  // Ambos devem constar em Contas a Pagar com payableKind === 'devolucao_cliente'
+  let report = await ctx.financeService.getConsolidatedReport();
+  assert.equal(report.kpis.pendingRefundsCents, 95000); // 15000 + 80000
+  const excPayable = report.payables.find((p) => p.id.startsWith('exc_dref_'));
+  const agPayable = report.payables.find((p) => p.id.startsWith('ag_ref_'));
+  assert.ok(excPayable);
+  assert.ok(agPayable);
+  assert.equal(excPayable.payableKind, 'devolucao_cliente');
+  assert.equal(excPayable.pendingCents, 15000);
+  assert.equal(agPayable.payableKind, 'devolucao_cliente');
+  assert.equal(agPayable.pendingCents, 80000);
+  assert.ok(report.kpis.totalPayableCents >= 95000);
+
+  // Motivo obrigatório ao quitar devolução pelo Financeiro
+  const missingReason = await ctx.financeService.settlePayable({
+    item: excPayable,
+    amountCents: 15000,
+    date: '2027-09-05',
+    method: 'pix',
+    notes: '   ',
+  });
+  assert.equal(missingReason.ok, false);
+
+  // Quitar devolução da Excursão e devolução da Agência
+  const settleExc = await ctx.financeService.settlePayable({
+    item: excPayable,
+    amountCents: 15000,
+    date: '2027-09-05',
+    method: 'pix',
+    notes: 'Devolução via PIX confirmada',
+  });
+  assert.equal(settleExc.ok, true);
+
+  const settleAg = await ctx.financeService.settlePayable({
+    item: agPayable,
+    amountCents: 80000,
+    date: '2027-09-06',
+    method: 'transferencia',
+    notes: 'Devolução integral ao cliente',
+  });
+  assert.equal(settleAg.ok, true);
+
+  report = await ctx.financeService.getConsolidatedReport();
+  assert.equal(report.kpis.pendingRefundsCents, 0);
+  assert.equal(report.payables.some((p) => p.payableKind === 'devolucao_cliente'), false);
+
+  const opSummaryAfter = await ctx.agencyService.getOperationSummary(op.id);
+  assert.equal(opSummaryAfter?.clientNetReceivedCents, 0);
+  assert.equal(opSummaryAfter?.clientPendingRefundCents, 0);
+});
+
+test('Auditoria 2.2-2.5: Perdas nao recuperadas, recuperacao junto ao fornecedor e estornos (Agencia e Excursao)', async () => {
+  const ctx = createTestContext();
+
+  const sup = (
+    await ctx.supplierService.saveSupplier({
+      tradeName: 'Operadora Sul',
+      categories: ['Operadoras de turismo'],
+      offeredServices: ['pacote'],
+    })
+  ).supplier!;
+
+  // 1. Venda Agência paga ao fornecedor e cancelada -> gera perda não recuperada até haver estorno/crédito
+  const op = (
+    await ctx.agencyService.saveOperation({
+      clientName: 'Marcos Braga',
+      clientPhone: '18997776655',
+      productType: 'pacote',
+      description: 'Pacote Gramado',
+      destination: 'Gramado - RS',
+      supplierId: sup.id,
+      supplierName: sup.tradeName,
+      status: 'venda_aprovada',
+      isSale: true,
+      salePriceCents: 300000,
+      supplierCostCents: 200000,
+      notes: '',
+    })
+  ).operation!;
+
+  await ctx.agencyService.addSupplierPaymentOrRefund({
+    operationId: op.id,
+    type: 'pagamento',
+    amountCents: 200000,
+    paidDate: '2027-06-01',
+    method: 'transferencia',
+    notes: 'Pré-pagamento total fornecedor',
+  });
+  await ctx.agencyService.changeOperationStatus(op.id, 'cancelada', {
+    cancellationReason: 'Cancelamento comercial',
+  });
+
+  // 2. Despesa de excursão paga R$ 1.000,00 e cancelada
+  const draft = createEmptyExcursionDraft('2027-11-20');
+  draft.name = 'Excursão Campos';
+  draft.primaryDestination = createManualDestination('Campos', 'SP');
+  const exc = (await ctx.excursionService.saveExcursion(draft)).excursion!;
+  const exp = (
+    await ctx.managementService.saveSupplierExpense({
+      excursionId: exc.id,
+      supplierId: sup.id,
+      supplierName: sup.tradeName,
+      description: 'Bloqueio Hotel',
+      category: 'Hospedagem',
+      contractedAmountCents: 100000,
+      contractedDate: '2027-06-01',
+      dueDate: '2027-06-15',
+      notes: '',
+    })
+  ).expense!;
+  await ctx.managementService.addSupplierPaymentOrRefund({
+    excursionId: exc.id,
+    expenseId: exp.id,
+    type: 'pagamento',
+    amountCents: 100000,
+    paidDate: '2027-06-05',
+    method: 'pix',
+    notes: 'Sinal hotel',
+  });
+  await ctx.managementService.cancelSupplierExpense(exp.id, 'Troca de hotel');
+
+  // Relatório inicial: 200.000 + 100.000 = 300.000 em perdas não recuperadas impactando lucro/resultado
+  let report = await ctx.financeService.getConsolidatedReport();
+  assert.equal(report.kpis.agencyGrossProfitCents, -200000);
+  assert.equal(report.kpis.excursionsEstimatedResultCents, -100000);
+  assert.equal(report.kpis.estimatedResultCents, -300000);
+  assert.equal(report.kpis.totalPaidCents, 300000);
+
+  // Estorno de fornecedor exige justificativa
+  const missingJustification = await ctx.agencyService.addSupplierPaymentOrRefund({
+    operationId: op.id,
+    type: 'estorno',
+    amountCents: 50000,
+    paidDate: '2027-06-10',
+    method: 'pix',
+    notes: '',
+    reason: '',
+  });
+  assert.ok(missingJustification.error);
+
+  // Estorno parcial de R$ 1.200,00 na Agência + crédito parcial R$ 500,00 no fornecedor
+  const agRefund = await ctx.agencyService.addSupplierPaymentOrRefund({
+    operationId: op.id,
+    type: 'estorno',
+    amountCents: 120000,
+    paidDate: '2027-06-10',
+    method: 'transferencia',
+    notes: 'Devolução parcial pela operadora',
+    reason: 'Multa retida pela cia aérea',
+  });
+  assert.ok(agRefund.payment);
+  await ctx.agencyService.updateOperationSupplierRecovery(op.id, {
+    supplierRefundStatus: 'parcial',
+    supplierCreditCents: 50000,
+    supplierRefundNotes: 'Carta de crédito restante',
+  });
+
+  // Estorno integral na Excursão: R$ 1.000,00 devolvido em dinheiro
+  const excRefund = await ctx.managementService.addSupplierPaymentOrRefund({
+    excursionId: exc.id,
+    expenseId: exp.id,
+    type: 'estorno',
+    amountCents: 100000,
+    paidDate: '2027-06-12',
+    method: 'pix',
+    notes: 'Devolução total do hotel',
+    reason: 'Cancelamento dentro do prazo',
+  });
+  assert.ok(excRefund.payment);
+
+  report = await ctx.financeService.getConsolidatedReport();
+  // Agência líquido retido sem estorno = 80.000 - 50.000 crédito = 30.000 perda; Excursão líquido = 0
+  assert.equal(report.kpis.agencyGrossProfitCents, -30000);
+  assert.equal(report.kpis.excursionsEstimatedResultCents, 0);
+  assert.equal(report.kpis.estimatedResultCents, -30000);
+  assert.equal(report.kpis.totalPaidCents, 80000);
+
+  // Perfil do fornecedor exibe lançamento de estorno no histórico financeiro
+  const profile = await ctx.supplierService.getSupplierProfile(sup.id);
+  assert.ok(profile);
+  const estornos = profile.financialHistory.filter((item) => item.type === 'estorno');
+  assert.equal(estornos.length, 2);
+});
+
+test('Auditoria 2.6: Rateio multi-fornecedor em Pacotes, baixas parciais por alocacao e perfil isolado por fornecedor', async () => {
+  const ctx = createTestContext();
+
+  const ciaAerea = (
+    await ctx.supplierService.saveSupplier({
+      tradeName: 'Consolidadora Sky',
+      categories: ['Consolidadoras aéreas'],
+      offeredServices: ['aereo'],
+    })
+  ).supplier!;
+
+  const hotelSul = (
+    await ctx.supplierService.saveSupplier({
+      tradeName: 'Hotel Serra Bella',
+      categories: ['Hotéis e resorts'],
+      offeredServices: ['hospedagem'],
+    })
+  ).supplier!;
+
+  const pkg = (
+    await ctx.packageService.savePackage({
+      title: 'Combo Aéreo + Hotel',
+      category: 'aereo',
+      destination: 'Gramado - RS',
+      startDate: '2027-08-10',
+      endDate: '2027-08-14',
+      durationDays: 5,
+      nightsCount: 4,
+      pricingMode: 'target_price',
+      salePriceCents: 450000,
+      status: 'disponivel',
+      components: [
+        {
+          id: 'cmp_aereo',
+          type: 'aereo',
+          title: 'Passagem aérea ida/volta',
+          supplierId: ciaAerea.id,
+          supplierName: ciaAerea.tradeName,
+          unitCostCents: 180000,
+          quantity: 1,
+          notes: '',
+        },
+        {
+          id: 'cmp_hotel',
+          type: 'hospedagem',
+          title: '4 diárias café da manhã',
+          supplierId: hotelSul.id,
+          supplierName: hotelSul.tradeName,
+          unitCostCents: 120000,
+          quantity: 1,
+          notes: '',
+        },
+      ],
+    })
+  ).pkg!;
+
+  const sale = (
+    await ctx.packageService.sellPackageToAgency({
+      packageId: pkg.id,
+      clientName: 'Juliana Mendes',
+      clientPhone: '18996665544',
+      clientDueDate: '2027-08-01',
+      salePriceCents: 450000,
+      supplierCostCents: 300000,
+      supplierDueDate: '2027-08-05',
+    })
+  ).operation!;
+
+  assert.equal(sale.supplierAllocations?.length, 2);
+  const allocAereo = sale.supplierAllocations![0];
+  const allocHotel = sale.supplierAllocations![1];
+
+  // Quitar integralmente Consolidadora Sky e parcialmente Hotel Serra Bella
+  await ctx.agencyService.addSupplierPaymentOrRefund({
+    operationId: sale.id,
+    allocationId: allocAereo.id,
+    type: 'pagamento',
+    amountCents: 180000,
+    paidDate: '2027-07-01',
+    method: 'pix',
+    notes: 'Emissão aérea',
+  });
+  await ctx.agencyService.addSupplierPaymentOrRefund({
+    operationId: sale.id,
+    allocationId: allocHotel.id,
+    type: 'pagamento',
+    amountCents: 40000,
+    paidDate: '2027-07-02',
+    method: 'transferencia',
+    notes: 'Sinal hospedagem',
+  });
+
+  const opSum = await ctx.agencyService.getOperationSummary(sale.id);
+  assert.equal(opSum?.supplierPaidCents, 220000);
+  assert.equal(opSum?.supplierPendingBalanceCents, 80000);
+  assert.equal(opSum?.supplierAllocationSummaries?.length, 2);
+
+  // Perfil de cada fornecedor mostra apenas sua parcela contratada e pendente
+  const skyProfile = await ctx.supplierService.getSupplierProfile(ciaAerea.id);
+  assert.equal(skyProfile?.totals.totalContractedCents, 180000);
+  assert.equal(skyProfile?.totals.totalPaidCents, 180000);
+  assert.equal(skyProfile?.totals.totalPendingCents, 0);
+
+  const hotelProfile = await ctx.supplierService.getSupplierProfile(hotelSul.id);
+  assert.equal(hotelProfile?.totals.totalContractedCents, 120000);
+  assert.equal(hotelProfile?.totals.totalPaidCents, 40000);
+  assert.equal(hotelProfile?.totals.totalPendingCents, 80000);
+
+  // Financeiro gera contas a receber com vencimento do cliente e contas a pagar separadas por fornecedor
+  const report = await ctx.financeService.getConsolidatedReport();
+  const skyPayable = report.payables.find((p) => p.counterpartyName === 'Consolidadora Sky');
+  const hotelPayable = report.payables.find((p) => p.counterpartyName === 'Hotel Serra Bella');
+  assert.equal(skyPayable, undefined);
+  assert.equal(hotelPayable?.pendingCents, 80000);
+  const clientRec = report.receivables.find((r) => r.sourceRef.recordId === sale.id);
+  assert.equal(clientRec?.dueDate, '2027-08-01');
+});
+
+test('Auditoria 3.x: Caravanas bloqueado sem flag, CPF duplicado ativo, mascara CSV e parcelamento/cancelamento de despesas', async () => {
+  const ctx = createTestContext();
+
+  const sup = (
+    await ctx.supplierService.saveSupplier({
+      tradeName: 'Viação Cerrado',
+      categories: ['Empresas de transporte'],
+      offeredServices: ['transporte_excursao'],
+    })
+  ).supplier!;
+
+  const draft = createEmptyExcursionDraft('2027-12-05');
+  draft.name = 'Excursão Caldas Novas';
+  draft.primaryDestination = createManualDestination('Caldas Novas', 'GO');
+  draft.caravanasRegistered = false;
+  draft.pricingConfig.currentSalePriceCents = 42000;
+  const exc = (await ctx.excursionService.saveExcursion(draft)).excursion!;
+
+  // 1. Repasse Caravanas deve ser recusado enquanto caravanasRegistered === false
+  const blockedCar = await ctx.managementService.saveCaravanasTransfer({
+    excursionId: exc.id,
+    description: 'Lote indevido',
+    netAmountCents: 50000,
+    receivedDate: '2027-11-01',
+    notes: '',
+  });
+  assert.ok(blockedCar.errors?.general);
+
+  // 2. CPF duplicado ativo bloqueado em passageiro direto e reserva; liberado após liberação/cancelamento
+  const pax1 = await ctx.managementService.saveDirectPassenger({
+    excursionId: exc.id,
+    fullName: 'Beatriz Alves',
+    cpf: '52998224725',
+    whatsapp: '18991112233',
+    seatNumber: '01',
+    chargedValueCents: 42000,
+    hasLapChild: false,
+    lapChildName: '',
+    lapChildNotes: '',
+    blockStatus: 'ativo',
+    notes: '',
+  });
+  assert.ok(pax1.passenger);
+
+  const dupPax = await ctx.managementService.saveDirectPassenger({
+    excursionId: exc.id,
+    fullName: 'Beatriz Duplicada',
+    cpf: '529.982.247-25',
+    whatsapp: '18991112233',
+    seatNumber: '02',
+    chargedValueCents: 42000,
+    hasLapChild: false,
+    lapChildName: '',
+    lapChildNotes: '',
+    blockStatus: 'ativo',
+    notes: '',
+  });
+  assert.ok(dupPax.errors?.cpf);
+
+  // Reserva também bloqueia mesmo CPF ativo na excursão
+  const respClient = (
+    await ctx.clientService.saveClient({
+      fullName: 'Beatriz Reserva',
+      cpf: '',
+      birthDate: '',
+      phone: '18991112233',
+      whatsapp: '18991112233',
+      email: '',
+      notes: '',
+    })
+  ).client!;
+  const dupRes = await ctx.reservationService.createReservation({
+    excursionId: exc.id,
+    responsibleClientId: respClient.id,
+    status: 'confirmada',
+    notes: '',
+    participants: [
+      {
+        fullName: 'Beatriz Reserva',
+        cpf: '52998224725',
+        birthDate: '',
+        phone: '18991112233',
+        relationship: 'titular',
+        category: 'adulto',
+        occupiesSeat: true,
+        isPaying: true,
+        seatNumber: '03',
+        individualTariffCents: 42000,
+        discountCents: 0,
+        notes: '',
+      },
+    ],
+  });
+  assert.ok(dupRes.error);
+
+  // 3. CSV mascara CPF por padrão e exporta completo apenas com includeUnmaskedCpf: true
+  const detail = (await ctx.excursionService.getExcursionDetail(exc.id))!;
+  const maskedCsv = buildDirectPassengersCsv(exc.name, detail.directSummaries);
+  assert.ok(maskedCsv.includes('529.***.***-25'));
+  assert.equal(maskedCsv.includes('52998224725'), false);
+
+  const fullCsv = buildDirectPassengersCsv(exc.name, detail.directSummaries, {
+    includeUnmaskedCpf: true,
+  });
+  assert.ok(fullCsv.includes('529.982.247-25'));
+
+  // Após liberar passageiro, o CPF volta a ficar livre para novo cadastro
+  await ctx.managementService.updateDirectPassengerBlockStatus(pax1.passenger.id, 'liberado');
+  const allowedReuse = await ctx.managementService.saveDirectPassenger({
+    excursionId: exc.id,
+    fullName: 'Beatriz Alves Retorno',
+    cpf: '52998224725',
+    whatsapp: '18991112233',
+    seatNumber: '02',
+    chargedValueCents: 42000,
+    hasLapChild: false,
+    lapChildName: '',
+    lapChildNotes: '',
+    blockStatus: 'ativo',
+    notes: '',
+  });
+  assert.ok(allowedReuse.passenger);
+
+  // 4. Despesa de fornecedor: soma das parcelas divergente bloqueada; 2 despesas na mesma excursão = 1 excursão no resumo
+  const badInstallments = await ctx.managementService.saveSupplierExpense({
+    excursionId: exc.id,
+    supplierId: sup.id,
+    supplierName: sup.tradeName,
+    description: 'Fretamento Ônibus',
+    category: 'Transporte / Ônibus',
+    contractedAmountCents: 500000,
+    contractedDate: '2027-11-01',
+    dueDate: '2027-11-20',
+    installments: [
+      { id: 'i1', label: 'Parcela 1', dueDate: '2027-11-20', amountCents: 200000 },
+      { id: 'i2', label: 'Parcela 2', dueDate: '2027-12-01', amountCents: 250000 }, // soma 450k != 500k
+    ],
+    notes: '',
+  });
+  assert.ok(badInstallments.errors?.installments);
+
+  const exp1 = await ctx.managementService.saveSupplierExpense({
+    excursionId: exc.id,
+    supplierId: sup.id,
+    supplierName: sup.tradeName,
+    description: 'Fretamento Ônibus',
+    category: 'Transporte / Ônibus',
+    contractedAmountCents: 500000,
+    contractedDate: '2027-11-01',
+    dueDate: '2027-11-20',
+    installments: [
+      { id: 'i1', label: 'Parcela 1', dueDate: '2027-11-20', amountCents: 250000 },
+      { id: 'i2', label: 'Parcela 2', dueDate: '2027-12-01', amountCents: 250000 },
+    ],
+    notes: '',
+  });
+  const exp2 = await ctx.managementService.saveSupplierExpense({
+    excursionId: exc.id,
+    supplierId: sup.id,
+    supplierName: sup.tradeName,
+    description: 'Taxa motorista adicional',
+    category: 'Motorista / Diária',
+    contractedAmountCents: 50000,
+    contractedDate: '2027-11-01',
+    dueDate: '2027-12-02',
+    notes: '',
+  });
+  assert.ok(exp1.expense && exp2.expense);
+
+  const supRows = await ctx.supplierService.listSupplierSummaries();
+  const cerradoRow = supRows.find((r) => r.supplier.id === sup.id);
+  assert.equal(cerradoRow?.excursionsCount, 1);
+  assert.equal(cerradoRow?.excursionExpensesCount, 2);
+});
+
+test('Auditoria 4.x-6.x: Motivo de perda, arquivamento de atendimento, expiracao e duplicacao de cotacao, e datas/vencimento em Pacotes', async () => {
+  const ctx = createTestContext();
+
+  // 1. Atendimento marcado como perdido exige motivo; arquivamento exclui de oportunidades abertas sem apagar; exclusão bloqueada com cotação vinculada
+  const inq = (
+    await ctx.agencyService.saveInquiry({
+      clientName: 'Fernanda Lins',
+      clientPhone: '18993334455',
+      clientEmail: 'fernanda@teste.com',
+      productType: 'cruzeiro',
+      destination: 'Santos - Litoral',
+      description: 'Cruzeiro Costa Favolosa',
+      stage: 'em_atendimento',
+      nextFollowUp: {
+        date: '2027-06-15',
+        reason: 'Enviar opções de cabine',
+      },
+    })
+  ).inquiry!;
+
+  const badLost = await ctx.agencyService.changeInquiryStage(inq.id, 'perdida', { lossReason: ' ' });
+  assert.ok(badLost.error);
+
+  const okLost = await ctx.agencyService.changeInquiryStage(inq.id, 'perdida', {
+    lossReason: 'Preço acima do orçamento',
+    lossNotes: 'Cliente preferiu outra data',
+  });
+  assert.equal(okLost.inquiry?.stage, 'perdida');
+  assert.equal(okLost.inquiry?.lossReason, 'Preço acima do orçamento');
+
+  await ctx.agencyService.archiveInquiry(inq.id, 'Encerrado após tentativa');
+  let allInquiries = await ctx.agencyService.listInquiries();
+  assert.ok(allInquiries[0].archivedAt);
+  const overviewWhileArchived = computeAgencyCrmOverviewReport({
+    clients: [],
+    inquiries: allInquiries,
+    quotes: [],
+    operationSummaries: [],
+    referenceDateISO: '2027-06-10',
+  });
+  assert.equal(overviewWhileArchived.openOpportunitiesCount, 0);
+  assert.equal(overviewWhileArchived.followUpsUpcomingCount, 0);
+
+  await ctx.agencyService.unarchiveInquiry(inq.id);
+  allInquiries = await ctx.agencyService.listInquiries();
+  assert.equal(allInquiries[0].archivedAt, undefined);
+
+  // 2. Cotação com validade vencida expira automaticamente ao listar, bloqueia conversão e pode ser duplicada
+  const expiredQuote = (
+    await ctx.agencyService.saveQuote({
+      inquiryId: inq.id,
+      clientName: 'Fernanda Lins',
+      clientPhone: '18993334455',
+      productType: 'cruzeiro',
+      destination: 'Santos - Litoral',
+      description: 'Cabine Externa',
+      estimatedCostCents: 350000,
+      proposedPriceCents: 440000,
+      validUntil: '2020-01-01',
+      status: 'enviada',
+      notes: '',
+    })
+  ).quote!;
+
+  // Não permite excluir atendimento que possui cotação vinculada
+  const delInqBlocked = await ctx.agencyService.deleteInquiry(inq.id);
+  assert.equal(delInqBlocked.deleted, false);
+
+  const syncedQuotes = await ctx.agencyService.listQuotes();
+  const synced = syncedQuotes.find((q) => q.id === expiredQuote.id)!;
+  assert.equal(synced.status, 'expirada');
+
+  const convExpired = await ctx.agencyService.convertQuoteRecordToSale({ quoteId: synced.id });
+  assert.ok(convExpired.error);
+
+  const dupQuote = (await ctx.agencyService.duplicateQuote(synced.id)).quote!;
+  assert.equal(dupQuote.status, 'em_elaboracao');
+  assert.equal(dupQuote.duplicatedFromQuoteId, synced.id);
+
+  // Bloqueia conversão de rascunho em_elaboracao se requireReviewedStatus = true sem draftConversionConfirmed
+  const convDraftBlocked = await ctx.agencyService.convertQuoteRecordToSale({
+    quoteId: dupQuote.id,
+    requireReviewedStatus: true,
+    draftConversionConfirmed: false,
+  });
+  assert.ok(convDraftBlocked.error);
+
+  const convDraftOk = await ctx.agencyService.convertQuoteRecordToSale({
+    quoteId: dupQuote.id,
+    requireReviewedStatus: true,
+    draftConversionConfirmed: true,
+  });
+  assert.ok(convDraftOk.operation);
+
+  // 3. Pacotes: cálculo automático de dias/noites por datas e validação de vencimento do cliente na venda
+  const validRange = computePackageDateDuration('2027-07-01', '2027-07-05');
+  assert.equal(validRange?.valid, true);
+  assert.equal(validRange?.nightsCount, 4);
+  assert.equal(validRange?.durationDays, 5);
+
+  const invalidRange = computePackageDateDuration('2027-07-05', '2027-07-01');
+  assert.equal(invalidRange?.valid, false);
+
+  const pkg = (
+    await ctx.packageService.savePackage({
+      title: 'Férias Maceió',
+      category: 'aereo',
+      destination: 'Maceió - AL',
+      startDate: '2027-07-01',
+      endDate: '2027-07-05',
+      durationDays: 5,
+      nightsCount: 4,
+      pricingMode: 'target_price',
+      salePriceCents: 380000,
+      status: 'disponivel',
+      components: [
+        {
+          id: 'cmp_maceio',
+          type: 'hospedagem',
+          title: 'Resort Jatiúca',
+          supplierName: 'Hotel Jatiúca',
+          unitCostCents: 280000,
+          quantity: 1,
+          notes: '',
+        },
+      ],
+    })
+  ).pkg!;
+
+  const badClientDue = await ctx.packageService.sellPackageToAgency({
+    packageId: pkg.id,
+    clientName: 'Rafael Tavares',
+    clientDueDate: '2027-99-99',
+    salePriceCents: 380000,
+    supplierCostCents: 280000,
+  });
+  assert.ok(badClientDue.errors?.clientDueDate);
+});
+
 
 
 

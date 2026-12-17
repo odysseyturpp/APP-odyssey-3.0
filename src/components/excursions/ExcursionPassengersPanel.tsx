@@ -151,6 +151,7 @@ export const ExcursionPassengersPanel: React.FC<ExcursionPassengersPanelProps> =
       .filter(
         (c) =>
           c.fullName.toLowerCase().includes(q) ||
+          (c.email && c.email.toLowerCase().includes(q)) ||
           (digits && c.cpf.includes(digits))
       )
       .slice(0, 8);
@@ -352,6 +353,11 @@ export const ExcursionPassengersPanel: React.FC<ExcursionPassengersPanelProps> =
     e.preventDefault();
     if (!selectedSummary) return;
     setPayError('');
+
+    if (payType === 'estorno' && !payDesc.trim()) {
+      setPayError('Informe a descrição/motivo do estorno para prosseguir.');
+      return;
+    }
 
     const res = await defaultReservationService.addPaymentOrRefund({
       participantId: selectedSummary.participant.id,
@@ -556,7 +562,7 @@ export const ExcursionPassengersPanel: React.FC<ExcursionPassengersPanelProps> =
                       setSelectedClient(null);
                     }
                   }}
-                  placeholder="Buscar cliente por nome ou CPF..."
+                  placeholder="Buscar cliente por nome, CPF ou e-mail..."
                   className="odyssey-input pl-10"
                 />
               </div>
@@ -1383,12 +1389,19 @@ export const ExcursionPassengersPanel: React.FC<ExcursionPassengersPanelProps> =
 
               <div>
                 <label className="block text-[11px] font-medium text-slate-300 mb-1">
-                  Descrição / Motivo
+                  {payType === 'estorno' ? (
+                    <>
+                      Motivo do estorno <span className="text-red-400">*</span>
+                    </>
+                  ) : (
+                    'Descrição / Motivo'
+                  )}
                 </label>
                 <input
                   type="text"
                   value={payDesc}
                   onChange={(e) => setPayDesc(e.target.value)}
+                  required={payType === 'estorno'}
                   placeholder={
                     payType === 'pagamento'
                       ? 'Ex: Entrada 50%, Quitação via PIX...'

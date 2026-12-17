@@ -4,8 +4,10 @@ import {
   AgencyOperation,
   AgencyOperationStatus,
   AgencyPaymentMethod,
+  AgencySupplierAllocation,
   Client,
 } from '../../types/domain';
+import { generateId } from '../../domain/id';
 import { TravelPackageOverview, defaultPackageService } from '../../services/packageService';
 import { defaultClientService } from '../../services/clientService';
 import { AGENCY_PAYMENT_METHOD_LABELS, AGENCY_STATUSES } from '../../domain/agencyEngine';
@@ -44,6 +46,8 @@ export const PackageSellModal: React.FC<PackageSellModalProps> = ({
   const [supplierId, setSupplierId] = useState<string | undefined>(undefined);
   const [supplierName, setSupplierName] = useState('');
   const [supplierDueDate, setSupplierDueDate] = useState('');
+  const [clientDueDate, setClientDueDate] = useState('');
+  const [allocations, setAllocations] = useState<AgencySupplierAllocation[]>([]);
   const [assignedTo, setAssignedTo] = useState('');
   const [status, setStatus] = useState<AgencyOperationStatus>('venda_aprovada');
   const [notes, setNotes] = useState('');
@@ -75,6 +79,44 @@ export const PackageSellModal: React.FC<PackageSellModalProps> = ({
     setSupplierId(primarySupplierComp?.supplierId);
     setSupplierName(primarySupplierComp?.supplierName || '');
     setSupplierDueDate('');
+    setClientDueDate('');
+
+    const distinctSuppliers = new Set(
+      pkg.components
+        .filter((c) => c.supplierId || c.supplierName.trim())
+        .map((c) => c.supplierId || c.supplierName.trim().toLowerCase())
+    );
+    if (pkg.components.length > 1 || distinctSuppliers.size > 1) {
+      const initialAllocs: AgencySupplierAllocation[] = pkg.components
+        .filter((c) => c.totalCostCents > 0 || c.supplierId || c.supplierName.trim())
+        .map((c) => ({
+          id: generateId('agsupalloc'),
+          componentId: c.id,
+          title: c.title,
+          supplierId: c.supplierId,
+          supplierName: c.supplierName || primarySupplierComp?.supplierName || 'Fornecedor a definir',
+          contractedCostCents: Math.max(0, Math.round(c.totalCostCents)),
+          dueDate: '',
+        }));
+      const extraTotal = Math.max(
+        0,
+        Math.round((pkg.additionalCostsCents || 0) + (pkg.taxesFeesCents || 0))
+      );
+      if (extraTotal > 0) {
+        initialAllocs.push({
+          id: generateId('agsupalloc'),
+          title: 'Taxas e custos operacionais do pacote',
+          supplierId: primarySupplierComp?.supplierId,
+          supplierName: primarySupplierComp?.supplierName || 'Custos operacionais / taxas',
+          contractedCostCents: extraTotal,
+          dueDate: '',
+        });
+      }
+      setAllocations(initialAllocs);
+    } else {
+      setAllocations([]);
+    }
+
     setAssignedTo('');
     setStatus('venda_aprovada');
     setNotes('');
@@ -121,6 +163,14 @@ export const PackageSellModal: React.FC<PackageSellModalProps> = ({
         supplierId,
         supplierName,
         supplierDueDate,
+        clientDueDate: clientDueDate || undefined,
+        supplierAllocations:
+          allocations.length > 0
+            ? allocations.map((a) => ({
+                ...a,
+                dueDate: a.dueDate || supplierDueDate || '',
+              }))
+            : undefined,
         assignedTo,
         status,
         notes,
@@ -327,6 +377,19 @@ export const PackageSellModal: React.FC<PackageSellModalProps> = ({
               </div>
 
               <div>
+                <label className="odyssey-label">Vencimento do cliente (opcional)</label>
+                <input
+                  type="date"
+                  value={clientDueDate}
+                  onChange={(e) => setClientDueDate(e.target.value)}
+                  className="odyssey-input font-mono"
+                />
+                {errors.clientDueDate && (
+                  <p className="text-[11px] text-red-300 mt-1">{errors.clientDueDate}</p>
+                )}
+              </div>
+
+              <div>
                 <label className="odyssey-label">Vencimento ao fornecedor</label>
                 <input
                   type="date"
@@ -346,6 +409,52 @@ export const PackageSellModal: React.FC<PackageSellModalProps> = ({
                 setSupplierName(supName);
               }}
             />
+
+            {allocations.length > 0 && (
+              <div className="rounded-xl border border-white/10 bg-slate-950/40 p-3 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-semibold text-sky-300">
+                    Rateio multi-fornecedor por componente ({allocations.length})
+                  </span>
+                  <span className="text-[10.5px] text-slate-400">
+                    Personalize vencimentos individuais abaixo se necessário
+                  </span>
+                </div>
+                <div className="space-y-1.5 max-h-40 overflow-y-auto pr-1">
+                  {allocations.map((alloc) => (
+                    <div
+                      key={alloc.id}
+                      className="grid grid-cols-1 sm:grid-cols-[1fr_auto_auto] gap-2 items-center rounded-lg border border-white/5 bg-white/[0.02] px-2.5 py-1.5"
+                    >
+                      <div className="min-w-0">
+                        <div className="text-[11px] font-medium text-white truncate">
+                          {alloc.title}
+                        </div>
+                        <div className="text-[10px] text-slate-400 truncate">
+                          {alloc.supplierName} ·{' '}
+                          <span className="font-mono text-slate-200">
+                            {formatBRL(alloc.contractedCostCents)}
+                          </span>
+                        </div>
+                      </div>
+                      <input
+                        type="date"
+                        value={alloc.dueDate || ''}
+                        onChange={(e) =>
+                          setAllocations((prev) =>
+                            prev.map((a) =>
+                              a.id === alloc.id ? { ...a, dueDate: e.target.value } : a
+                            )
+                          )
+                        }
+                        aria-label={`Vencimento de ${alloc.title}`}
+                        className="odyssey-input text-[11px] font-mono h-8 py-0 px-2 w-full sm:w-36"
+                      />
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
 
             <div className="rounded-lg bg-slate-950/50 border border-white/10 px-3 py-2 flex items-center justify-between">
               <span className="text-slate-400">Lucro estimado desta venda:</span>

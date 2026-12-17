@@ -503,6 +503,13 @@ export const SupplierExpenseStatusLabel: React.FC<{ status: SupplierExpenseStatu
           Parcialmente pago
         </span>
       );
+    case 'cancelado':
+      return (
+        <span className="status-badge status-neutral">
+          <span className="dot" />
+          Cancelado
+        </span>
+      );
     case 'pendente':
     default:
       return (

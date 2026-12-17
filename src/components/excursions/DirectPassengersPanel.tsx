@@ -128,6 +128,8 @@ export const DirectPassengersPanel: React.FC<DirectPassengersPanelProps> = ({
   } | null>(null);
   const [deletePassengerMode, setDeletePassengerMode] = useState<'logica' | 'apagar_pagamentos'>('logica');
   const [deletePassengerReason, setDeletePassengerReason] = useState('');
+  const [csvExportOpen, setCsvExportOpen] = useState(false);
+  const [includeUnmaskedCpf, setIncludeUnmaskedCpf] = useState(false);
 
   const paymentTargetSummary = useMemo(
     () =>
@@ -276,6 +278,10 @@ export const DirectPassengersPanel: React.FC<DirectPassengersPanelProps> = ({
   const handleAddTransaction = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!paymentTargetSummary) return;
+    if (txType === 'estorno' && !txNotes.trim()) {
+      showToast('error', 'Motivo obrigatório', 'Informe o motivo do estorno no campo Observação.');
+      return;
+    }
 
     setSavingTx(true);
     const res = await defaultExcursionManagementService.addDirectPassengerPaymentOrRefund({
@@ -454,16 +460,8 @@ export const DirectPassengersPanel: React.FC<DirectPassengersPanelProps> = ({
               <button
                 type="button"
                 onClick={() => {
-                  const csv = buildDirectPassengersCsv(excursion.name, filteredSummaries);
-                  downloadCsvFile(
-                    `passageiros-${slugifyFilename(excursion.name)}.csv`,
-                    csv
-                  );
-                  showToast(
-                    'success',
-                    'Lista exportada (.csv)',
-                    `${filteredSummaries.length} passageiro(s) exportado(s) para Excel.`
-                  );
+                  setIncludeUnmaskedCpf(false);
+                  setCsvExportOpen(true);
                 }}
                 className="odyssey-btn-outline h-9 px-3.5 text-xs shrink-0"
                 title="Baixar lista de embarque e saldos em CSV para Excel"
@@ -1569,16 +1567,23 @@ export const DirectPassengersPanel: React.FC<DirectPassengersPanelProps> = ({
                 <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-end">
                   <div className="flex-1">
                     <label className="block text-xs font-medium text-slate-300 mb-1">
-                      Observação
+                      {txType === 'estorno' ? (
+                        <>
+                          Motivo do estorno <span className="text-red-400">*</span>
+                        </>
+                      ) : (
+                        'Observação'
+                      )}
                     </label>
                     <input
                       type="text"
                       value={txNotes}
                       onChange={(e) => setTxNotes(e.target.value)}
+                      required={txType === 'estorno'}
                       placeholder={
                         txType === 'pagamento'
                           ? 'Ex: Sinal, 2ª parcela, quitação...'
-                          : 'Motivo do estorno/correção...'
+                          : 'Informe o motivo do estorno/correção...'
                       }
                       className="odyssey-input"
                     />
@@ -1810,6 +1815,91 @@ export const DirectPassengersPanel: React.FC<DirectPassengersPanelProps> = ({
                 deletePassengerMode === 'apagar_pagamentos'
                   ? 'Excluir passageiro e pagamentos'
                   : 'Confirmar exclusão'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {csvExportOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/75 backdrop-blur-sm p-3 sm:p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Exportar lista de passageiros (CSV)"
+        >
+          <div className="glass-modal rounded-2xl max-w-md w-full p-5 space-y-4">
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-start gap-2.5">
+                <ShieldCheck className="w-5 h-5 text-sky-400 shrink-0 mt-0.5" />
+                <div>
+                  <h3 className="font-display text-base font-semibold text-white">
+                    Exportar lista de passageiros (LGPD)
+                  </h3>
+                  <p className="text-xs text-slate-300 mt-1 leading-relaxed">
+                    Por padrão, os CPFs são exportados mascarados (ex: ***.456.789-**). Caso precise do CPF completo para lista oficial de embarque/seguro, habilite abaixo.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCsvExportOpen(false)}
+                className="p-1 rounded-lg text-slate-400 hover:text-white"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <label className="flex items-start gap-2.5 rounded-xl border border-white/10 bg-white/[0.03] p-3 cursor-pointer text-xs">
+              <input
+                type="checkbox"
+                checked={includeUnmaskedCpf}
+                onChange={(e) => setIncludeUnmaskedCpf(e.target.checked)}
+                className="mt-0.5 accent-sky-400"
+              />
+              <div>
+                <span className="font-medium text-white block">
+                  Incluir CPF completo sem máscara
+                </span>
+                <span className="text-[11px] text-slate-400">
+                  Recomendado apenas para transmissão oficial a seguradora/rodoviária.
+                </span>
+              </div>
+            </label>
+
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setCsvExportOpen(false)}
+                className="odyssey-btn-outline h-9 px-3.5 text-xs"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const csv = buildDirectPassengersCsv(
+                    excursion.name,
+                    filteredSummaries,
+                    { includeUnmaskedCpf }
+                  );
+                  downloadCsvFile(
+                    `passageiros-${slugifyFilename(excursion.name)}.csv`,
+                    csv
+                  );
+                  setCsvExportOpen(false);
+                  showToast(
+                    'success',
+                    'Lista exportada (.csv)',
+                    `${filteredSummaries.length} passageiro(s) exportado(s) (${
+                      includeUnmaskedCpf ? 'CPF completo' : 'CPF mascarado LGPD'
+                    }).`
+                  );
+                }}
+                className="odyssey-btn-primary h-9 px-4 text-xs"
+              >
+                <Download className="w-3.5 h-3.5" />
+                Baixar CSV
               </button>
             </div>
           </div>

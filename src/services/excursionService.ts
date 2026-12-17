@@ -647,6 +647,9 @@ export class ExcursionService {
         data.status === 'realizada'
           ? existing?.closedAt ?? data.closedAt ?? now
           : existing?.closedAt,
+      supplierRefundStatus: data.supplierRefundStatus ?? existing?.supplierRefundStatus,
+      supplierCreditCents: data.supplierCreditCents ?? existing?.supplierCreditCents,
+      supplierRefundNotes: data.supplierRefundNotes ?? existing?.supplierRefundNotes,
       createdAt: existing?.createdAt ?? now,
       updatedAt: now,
     };
@@ -694,6 +697,27 @@ export class ExcursionService {
       updatedAt: now,
     };
 
+    await this.repos.excursions.save(updated);
+    return { excursion: updated };
+  }
+
+  async updateCancelledExcursionRecovery(
+    excursionId: string,
+    params: {
+      supplierRefundStatus: import('../types/domain').SupplierRecoveryStatus;
+      supplierCreditCents: number;
+      supplierRefundNotes?: string;
+    }
+  ): Promise<{ excursion?: Excursion; error?: string }> {
+    const existing = await this.repos.excursions.getById(excursionId);
+    if (!existing) return { error: 'Excursão não encontrada.' };
+    const updated: Excursion = {
+      ...existing,
+      supplierRefundStatus: params.supplierRefundStatus,
+      supplierCreditCents: Math.max(0, Math.round(params.supplierCreditCents || 0)),
+      supplierRefundNotes: (params.supplierRefundNotes || '').trim(),
+      updatedAt: new Date().toISOString(),
+    };
     await this.repos.excursions.save(updated);
     return { excursion: updated };
   }

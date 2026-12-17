@@ -3,6 +3,7 @@ import {
   AgencyOperationFinancialSummary,
   AgencyOperationStatus,
   AgencyPaymentMethod,
+  AgencySupplierAllocation,
   PackageCategory,
   TravelPackage,
   TravelPackageComponent,
@@ -57,6 +58,7 @@ export interface SellPackageToAgencyInput {
   clientName: string;
   clientPhone?: string;
   clientCpf?: string;
+  clientDueDate?: string;
   travelStartDate?: string;
   travelEndDate?: string;
   travelersCount?: number;
@@ -65,6 +67,7 @@ export interface SellPackageToAgencyInput {
   supplierId?: string;
   supplierName?: string;
   supplierDueDate?: string;
+  supplierAllocations?: AgencySupplierAllocation[];
   assignedTo?: string;
   status?: AgencyOperationStatus;
   notes?: string;
@@ -398,6 +401,9 @@ export class PackageService {
     if (input.salePriceCents <= 0) {
       errors.salePriceCents = 'Informe um valor de venda maior que zero.';
     }
+    if (input.clientDueDate && !isValidISODate(input.clientDueDate)) {
+      errors.clientDueDate = 'Data de vencimento do cliente inválida.';
+    }
     if (
       input.initialPaymentAmountCents &&
       input.initialPaymentAmountCents > input.salePriceCents
@@ -411,11 +417,77 @@ export class PackageService {
 
     const snapshot = buildAppliedPackageSnapshot(pkg);
 
-    // Determina fornecedor principal se não informado explicitamente
+    // Determina fornecedor principal e rateio multi-fornecedor por componentes
     const primaryCompWithSupplier = pkg.components.find((c) => c.supplierId || c.supplierName);
     const resolvedSupplierId = input.supplierId ?? primaryCompWithSupplier?.supplierId;
     const resolvedSupplierName =
       (input.supplierName ?? primaryCompWithSupplier?.supplierName ?? '').trim();
+
+    let resolvedAllocations: AgencySupplierAllocation[] | undefined =
+      input.supplierAllocations && input.supplierAllocations.length > 0
+        ? input.supplierAllocations.map((a) => ({
+            ...a,
+            id: a.id || generateId('agsupalloc'),
+          }))
+        : undefined;
+
+    if (!resolvedAllocations && pkg.components.length > 0 && input.supplierCostCents > 0) {
+      const distinctSuppliers = new Set(
+        pkg.components
+          .filter((c) => c.supplierId || c.supplierName.trim())
+          .map((c) => c.supplierId || c.supplierName.trim().toLowerCase())
+      );
+      if (pkg.components.length > 1 || distinctSuppliers.size > 1) {
+        const compAllocs: AgencySupplierAllocation[] = pkg.components
+          .filter((c) => c.totalCostCents > 0 || c.supplierId || c.supplierName.trim())
+          .map((c) => ({
+            id: generateId('agsupalloc'),
+            componentId: c.id,
+            title: c.title,
+            supplierId: c.supplierId,
+            supplierName: c.supplierName || resolvedSupplierName || 'Fornecedor a definir',
+            contractedCostCents: Math.max(0, Math.round(c.totalCostCents)),
+            dueDate: input.supplierDueDate || '',
+          }));
+        const extraTotal = Math.max(
+          0,
+          Math.round((pkg.additionalCostsCents || 0) + (pkg.taxesFeesCents || 0))
+        );
+        if (extraTotal > 0) {
+          compAllocs.push({
+            id: generateId('agsupalloc'),
+            title: 'Taxas e custos operacionais do pacote',
+            supplierId: resolvedSupplierId,
+            supplierName: resolvedSupplierName || 'Custos operacionais / taxas',
+            contractedCostCents: extraTotal,
+            dueDate: input.supplierDueDate || '',
+          });
+        }
+        const sumComp = compAllocs.reduce((s, a) => s + a.contractedCostCents, 0);
+        const diff = Math.round(input.supplierCostCents) - sumComp;
+        if (diff !== 0 && compAllocs.length > 0) {
+          // Ajusta apenas proporcionalmente ou no último item se não negativo
+          const last = compAllocs[compAllocs.length - 1];
+          if (last.contractedCostCents + diff >= 0) {
+            last.contractedCostCents += diff;
+          } else if (sumComp > 0) {
+            let allocated = 0;
+            compAllocs.forEach((a, idx) => {
+              if (idx === compAllocs.length - 1) {
+                a.contractedCostCents = Math.max(0, Math.round(input.supplierCostCents) - allocated);
+              } else {
+                const scaled = Math.round((a.contractedCostCents / sumComp) * input.supplierCostCents);
+                a.contractedCostCents = Math.max(0, scaled);
+                allocated += a.contractedCostCents;
+              }
+            });
+          }
+        }
+        if (compAllocs.length > 0) {
+          resolvedAllocations = compAllocs;
+        }
+      }
+    }
 
     const run = async (): Promise<{
       operation?: AgencyOperation;
@@ -426,6 +498,7 @@ export class PackageService {
         clientName: input.clientName,
         clientPhone: input.clientPhone,
         clientCpf: input.clientCpf,
+        clientDueDate: input.clientDueDate || '',
         productType: 'pacote',
         description: `${pkg.title} (${pkg.code})`,
         destination: pkg.destination,
@@ -441,6 +514,7 @@ export class PackageService {
         salePriceCents: input.salePriceCents,
         supplierCostCents: input.supplierCostCents,
         supplierDueDate: input.supplierDueDate || '',
+        supplierAllocations: resolvedAllocations,
         productDetails: {
           passengersCount: Math.max(
             1,

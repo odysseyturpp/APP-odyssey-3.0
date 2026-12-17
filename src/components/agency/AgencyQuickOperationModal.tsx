@@ -69,6 +69,7 @@ export const AgencyQuickOperationModal: React.FC<AgencyQuickOperationModalProps>
     SupplierAppliedTermsSnapshot | undefined
   >(undefined);
   const [supplierDueDate, setSupplierDueDate] = useState('');
+  const [clientDueDate, setClientDueDate] = useState('');
   const [assignedTo, setAssignedTo] = useState('');
   const [travelersCount, setTravelersCount] = useState(1);
   const [status, setStatus] = useState<AgencyOperationStatus>('venda_aprovada');
@@ -120,6 +121,7 @@ export const AgencyQuickOperationModal: React.FC<AgencyQuickOperationModalProps>
       );
       setAppliedCommercialTerms(editingOperation.appliedCommercialTerms);
       setSupplierDueDate(editingOperation.supplierDueDate);
+      setClientDueDate(editingOperation.clientDueDate || '');
       setAssignedTo(editingOperation.assignedTo || '');
       setTravelersCount(editingOperation.travelersCount || 1);
       setStatus(editingOperation.status);
@@ -159,6 +161,7 @@ export const AgencyQuickOperationModal: React.FC<AgencyQuickOperationModalProps>
       setSupplierName('');
       setAppliedCommercialTerms(undefined);
       setSupplierDueDate('');
+      setClientDueDate('');
       setAssignedTo('');
       setTravelersCount(1);
       setStatus(defaultAsSale ? 'venda_aprovada' : 'em_cotacao');
@@ -181,6 +184,7 @@ export const AgencyQuickOperationModal: React.FC<AgencyQuickOperationModalProps>
     return clients
       .filter((c) => {
         if (c.fullName.toLowerCase().includes(q)) return true;
+        if (c.email.toLowerCase().includes(q)) return true;
         if (qDigits && c.cpf.includes(qDigits)) return true;
         if (qDigits && normalizeCPF(c.whatsapp).includes(qDigits)) return true;
         return false;
@@ -241,6 +245,7 @@ export const AgencyQuickOperationModal: React.FC<AgencyQuickOperationModalProps>
       appliedCommercialTerms,
       assignedTo,
       supplierDueDate,
+      clientDueDate: clientDueDate || undefined,
       status,
       isSale: registerAsSale || isAgencySaleStatus(status),
       salePriceCents,
@@ -959,7 +964,7 @@ export const AgencyQuickOperationModal: React.FC<AgencyQuickOperationModalProps>
           <fieldset className="fieldset-card space-y-3">
             <legend>3. Valores e classificação</legend>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
               <div>
                 <label className="block text-[11px] font-medium text-slate-300 mb-1">
                   {registerAsSale || isAgencySaleStatus(status)
@@ -982,6 +987,21 @@ export const AgencyQuickOperationModal: React.FC<AgencyQuickOperationModalProps>
                 />
                 {errors.supplierCostCents && (
                   <p className="text-[11px] text-red-400 mt-1">{errors.supplierCostCents}</p>
+                )}
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-medium text-slate-300 mb-1">
+                  Vencimento cliente (opcional)
+                </label>
+                <input
+                  type="date"
+                  value={clientDueDate}
+                  onChange={(e) => setClientDueDate(e.target.value)}
+                  className="odyssey-input text-xs font-mono"
+                />
+                {errors.clientDueDate && (
+                  <p className="text-[11px] text-red-400 mt-1">{errors.clientDueDate}</p>
                 )}
               </div>
 

@@ -92,6 +92,11 @@ export const ExcursionPaymentsPanel: React.FC<ExcursionPaymentsPanelProps> = ({
     if (!activeParticipantId) return;
     setError('');
 
+    if (txType === 'estorno' && !description.trim()) {
+      setError('Informe o motivo do estorno para registrar a devolução.');
+      return;
+    }
+
     const res = await defaultReservationService.addPaymentOrRefund({
       participantId: activeParticipantId,
       type: txType,
@@ -267,13 +272,24 @@ export const ExcursionPaymentsPanel: React.FC<ExcursionPaymentsPanelProps> = ({
             </div>
             <div>
               <label className="block text-xs font-medium text-slate-300 mb-1.5">
-                Descrição
+                {txType === 'estorno' ? (
+                  <>
+                    Motivo do estorno <span className="text-red-400">*</span>
+                  </>
+                ) : (
+                  'Descrição'
+                )}
               </label>
               <input
                 type="text"
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
-                placeholder="Parcela / Sinal / Estorno"
+                required={txType === 'estorno'}
+                placeholder={
+                  txType === 'estorno'
+                    ? 'Motivo obrigatório do estorno...'
+                    : 'Parcela / Sinal'
+                }
                 className="odyssey-input"
               />
             </div>

@@ -10,6 +10,9 @@ import {
   ManualFinanceEntryStatus,
   ManualFinanceEntryType,
   ManualFinancePayment,
+  Participant,
+  PaymentTransaction,
+  Reservation,
   SupplierExpense,
   SupplierPayment,
 } from '../types/domain';
@@ -22,7 +25,8 @@ import {
   computeExcursionClosing,
   computeSupplierExpenseSummary,
 } from './closingEngine';
-import { getExcursionLifecycleStatus, todayISO } from './dates';
+import { computeParticipantFinancialSummary } from './rules';
+import { getExcursionLifecycleStatus, isValidISODate, todayISO } from './dates';
 
 export type FinanceOriginFilter = 'todos' | 'agencia' | 'excursoes' | 'manual';
 
@@ -132,6 +136,7 @@ export interface ConsolidatedReceivableItem {
 
 export interface ConsolidatedPayableItem {
   id: string;
+  payableKind?: 'fornecedor' | 'despesa_manual' | 'devolucao_cliente';
   origin: 'agencia' | 'excursoes' | 'manual';
   originLabel: string;
   category: string;
@@ -316,6 +321,9 @@ export function computeConsolidatedFinanceReport(params: {
   caravanasTransfers: CaravanasTransfer[];
   supplierExpenses: SupplierExpense[];
   supplierPayments: SupplierPayment[];
+  reservations?: Reservation[];
+  participants?: Participant[];
+  payments?: PaymentTransaction[];
   agencyOperations: AgencyOperation[];
   agencyClientPayments: AgencyClientPayment[];
   agencySupplierPayments: AgencySupplierPayment[];
@@ -393,8 +401,8 @@ export function computeConsolidatedFinanceReport(params: {
           summary.clientPendingBalanceCents > 0 &&
           matchesSearch([op.code, op.description, op.clientName, op.destination, op.packageCode])
         ) {
-          const due = op.travelStartDate || '';
-          const isOverdue = Boolean(due && due < refDateISO);
+          const due = op.clientDueDate || op.travelStartDate || '';
+          const isOverdue = Boolean(due && isValidISODate(due) && due < refDateISO);
           receivables.push({
             id: `ag_rec_${op.id}`,
             origin: 'agencia',
@@ -416,16 +424,63 @@ export function computeConsolidatedFinanceReport(params: {
           });
         }
 
-        if (
+        if (summary.supplierAllocationSummaries && summary.supplierAllocationSummaries.length > 0) {
+          const soonLimit = addDaysISO(refDateISO, 7);
+          for (const allocSum of summary.supplierAllocationSummaries) {
+            if (allocSum.pendingBalanceCents <= 0) continue;
+            if (
+              !matchesSearch([
+                op.code,
+                op.description,
+                allocSum.allocation.title,
+                allocSum.allocation.supplierName,
+                op.supplierName,
+                op.clientName,
+              ])
+            ) {
+              continue;
+            }
+            const due = allocSum.allocation.dueDate || op.supplierDueDate || '';
+            const isOverdue = Boolean(due && isValidISODate(due) && due < refDateISO);
+            const isDueSoon = Boolean(!isOverdue && due && isValidISODate(due) && due >= refDateISO && due <= soonLimit);
+            payables.push({
+              id: `ag_pay_${op.id}_${allocSum.allocation.id}`,
+              payableKind: 'fornecedor',
+              origin: 'agencia',
+              originLabel: op.packageId ? 'Agência (Pacote)' : 'Agência',
+              category: `Fornecedor · ${prodLabel}`,
+              title: `${op.code} · ${allocSum.allocation.title}`,
+              counterpartyName:
+                allocSum.allocation.supplierName || op.supplierName || 'Fornecedor a definir',
+              dueDate: due,
+              totalCents: allocSum.allocation.contractedCostCents,
+              paidCents: allocSum.netPaidCents,
+              pendingCents: allocSum.pendingBalanceCents,
+              statusLabel: isOverdue
+                ? 'Vencido'
+                : allocSum.netPaidCents > 0
+                  ? 'Parcialmente pago'
+                  : 'Pendente',
+              isOverdue,
+              isDueSoon,
+              sourceRef: {
+                module: 'agencia',
+                recordId: op.id,
+                secondaryId: allocSum.allocation.id,
+              },
+            });
+          }
+        } else if (
           summary.supplierPendingBalanceCents > 0 &&
           matchesSearch([op.code, op.description, op.supplierName, op.clientName])
         ) {
           const due = op.supplierDueDate || '';
           const soonLimit = addDaysISO(refDateISO, 7);
-          const isOverdue = Boolean(due && due < refDateISO);
-          const isDueSoon = Boolean(due && due >= refDateISO && due <= soonLimit);
+          const isOverdue = Boolean(due && isValidISODate(due) && due < refDateISO);
+          const isDueSoon = Boolean(due && isValidISODate(due) && due >= refDateISO && due <= soonLimit);
           payables.push({
             id: `ag_pay_${op.id}`,
+            payableKind: 'fornecedor',
             origin: 'agencia',
             originLabel: op.packageId ? 'Agência (Pacote)' : 'Agência',
             category: `Fornecedor · ${prodLabel}`,
@@ -448,8 +503,48 @@ export function computeConsolidatedFinanceReport(params: {
             },
           });
         }
-      } else if (summary.clientPendingRefundCents > 0) {
-        agencyPendingRefundsCents += summary.clientPendingRefundCents;
+      } else {
+        if (
+          op.status === 'cancelada' &&
+          op.isSale &&
+          matchesDate(opRefDate) &&
+          matchesSearch([
+            op.code,
+            op.description,
+            op.clientName,
+            op.supplierName,
+            op.destination,
+            op.packageCode,
+          ])
+        ) {
+          agencyGrossProfitCents += summary.cancelledImpactCents ?? 0;
+        }
+        if (summary.clientPendingRefundCents > 0) {
+          agencyPendingRefundsCents += summary.clientPendingRefundCents;
+          if (matchesSearch([op.code, op.description, op.clientName, op.destination, op.packageCode])) {
+            const refDue = op.cancelledAt?.slice(0, 10) || '';
+            payables.push({
+              id: `ag_ref_${op.id}`,
+              payableKind: 'devolucao_cliente',
+              origin: 'agencia',
+              originLabel: op.packageId ? 'Agência (Pacote)' : 'Agência',
+              category: 'Devolução ao cliente',
+              title: `Devolução pendente · ${op.code} · ${op.description || op.destination}`,
+              counterpartyName: op.clientName,
+              dueDate: refDue,
+              totalCents: summary.clientNetReceivedCents,
+              paidCents: 0,
+              pendingCents: summary.clientPendingRefundCents,
+              statusLabel: 'Devolução pendente',
+              isOverdue: false,
+              isDueSoon: true,
+              sourceRef: {
+                module: 'agencia',
+                recordId: op.id,
+              },
+            });
+          }
+        }
       }
 
       // Movimentações reais de caixa do cliente (somente operações com pagamentos reais)
@@ -489,20 +584,27 @@ export function computeConsolidatedFinanceReport(params: {
         });
       }
 
-      // Pagamentos reais a fornecedores da Agência
+      // Pagamentos reais e estornos de fornecedores da Agência
+      const allocById = new Map((op.supplierAllocations ?? []).map((a) => [a.id, a]));
       for (const sp of supPays) {
         if (!matchesDate(sp.paidDate)) continue;
+        const alloc = sp.allocationId ? allocById.get(sp.allocationId) : undefined;
+        const supLabel = alloc?.supplierName || op.supplierName || 'Fornecedor da operação';
         if (
           !matchesSearch([
             op.code,
             op.description,
-            op.supplierName,
+            supLabel,
+            alloc?.title,
             op.clientName,
+            sp.reason,
             sp.notes,
           ])
         ) {
           continue;
         }
+        const isRefund = sp.type === 'estorno';
+        const noteParts = [sp.reason, sp.notes].filter(Boolean).join(' — ');
         expenses.push({
           id: `ag_sp_${sp.id}`,
           origin: 'agencia',
@@ -510,16 +612,19 @@ export function computeConsolidatedFinanceReport(params: {
           subOriginLabel,
           date: sp.paidDate,
           category: `Fornecedor · ${prodLabel}`,
-          description: `${op.code} · ${op.description || op.destination}`,
-          counterpartyName: op.supplierName || 'Fornecedor da operação',
+          description: `${op.code} · ${alloc ? `${alloc.title} (${op.description || op.destination})` : op.description || op.destination}`,
+          counterpartyName: supLabel,
           method: sp.method,
-          isRefund: false,
-          netCashCents: nonNegativeInt(sp.amountCents),
-          notes: sp.notes,
+          isRefund,
+          netCashCents: isRefund
+            ? -nonNegativeInt(sp.amountCents)
+            : nonNegativeInt(sp.amountCents),
+          notes: noteParts,
           sourceRef: {
             module: 'agencia',
             recordId: op.id,
-            title: `${op.code} — ${op.supplierName || 'Fornecedor'}`,
+            secondaryId: sp.allocationId,
+            title: `${op.code} — ${supLabel}`,
           },
         });
       }
@@ -564,11 +669,94 @@ export function computeConsolidatedFinanceReport(params: {
         supplierSummaries,
       });
 
-      excursionsPendingRefundsCents += closing.directPendingRefundsCents;
+      const excReservations = (params.reservations ?? []).filter((r) => r.excursionId === exc.id);
+      const excParticipants = (params.participants ?? []).filter((p) => p.excursionId === exc.id);
+      const excResPayments = (params.payments ?? []).filter((p) => p.excursionId === exc.id);
+      const excResById = new Map(excReservations.map((r) => [r.id, r]));
+
+      let resPendingRefundsCents = 0;
+      for (const part of excParticipants) {
+        const res = excResById.get(part.reservationId);
+        if (!res) continue;
+        const partSum = computeParticipantFinancialSummary(
+          part,
+          res,
+          excResPayments.filter((pay) => pay.participantId === part.id)
+        );
+        if (partSum.pendingRefundCents > 0) {
+          resPendingRefundsCents += partSum.pendingRefundCents;
+          if (matchesSearch([exc.name, part.fullName, part.seatNumber ?? undefined])) {
+            payables.push({
+              id: `exc_pref_${part.id}`,
+              payableKind: 'devolucao_cliente',
+              origin: 'excursoes',
+              originLabel: 'Excursões',
+              category: 'Devolução ao cliente (Reserva)',
+              title: `Devolução pendente · ${exc.name}${part.seatNumber ? ` · Poltrona ${part.seatNumber}` : ''}`,
+              counterpartyName: part.fullName,
+              dueDate: res.updatedAt?.slice(0, 10) || '',
+              totalCents: partSum.netReceivedCents,
+              paidCents: 0,
+              pendingCents: partSum.pendingRefundCents,
+              statusLabel: 'Devolução pendente',
+              isOverdue: false,
+              isDueSoon: true,
+              sourceRef: {
+                module: 'excursoes',
+                recordId: exc.id,
+                secondaryId: part.id,
+              },
+            });
+          }
+        }
+      }
+
+      excursionsPendingRefundsCents += closing.directPendingRefundsCents + resPendingRefundsCents;
+
+      // Devoluções pendentes de passageiros diretos aparecem em Contas a Pagar mesmo se a excursão estiver cancelada
+      for (const ds of directSummaries) {
+        if (ds.passenger.deletedAt || ds.pendingRefundCents <= 0) continue;
+        if (!matchesSearch([exc.name, ds.passenger.fullName, ds.passenger.seatNumber])) {
+          continue;
+        }
+        payables.push({
+          id: `exc_dref_${ds.passenger.id}`,
+          payableKind: 'devolucao_cliente',
+          origin: 'excursoes',
+          originLabel: 'Excursões',
+          category: 'Devolução ao cliente (Passageiro direto)',
+          title: `Devolução pendente · ${exc.name}${ds.passenger.seatNumber ? ` · Poltrona ${ds.passenger.seatNumber}` : ''}`,
+          counterpartyName: ds.passenger.fullName,
+          dueDate: ds.passenger.updatedAt?.slice(0, 10) || exc.cancelledAt?.slice(0, 10) || '',
+          totalCents: ds.netReceivedCents,
+          paidCents: 0,
+          pendingCents: ds.pendingRefundCents,
+          statusLabel: 'Devolução pendente',
+          isOverdue: false,
+          isDueSoon: true,
+          sourceRef: {
+            module: 'excursoes',
+            recordId: exc.id,
+            secondaryId: ds.passenger.id,
+          },
+        });
+      }
 
       if (!isCancelled && matchesDate(exc.departureDate) && matchesSearch([exc.name, exc.primaryDestination?.displayName])) {
         excursionsContractedRevenueCents += closing.consolidatedRevenueCents;
         excursionsEstimatedResultCents += closing.estimatedResultCents;
+      } else if (isCancelled && matchesDate(exc.departureDate) && matchesSearch([exc.name, exc.primaryDestination?.displayName])) {
+        const expCreditsSum = supplierSummaries.reduce(
+          (s, x) => s + nonNegativeInt(x.expense.supplierCreditCents),
+          0
+        );
+        const unrecoveredCancelledCost = Math.max(
+          0,
+          closing.cashPaidCents - expCreditsSum - nonNegativeInt(exc.supplierCreditCents)
+        );
+        if (unrecoveredCancelledCost > 0) {
+          excursionsEstimatedResultCents -= unrecoveredCancelledCost;
+        }
       }
 
       // Contas a receber de passageiros diretos ativos
@@ -617,6 +805,7 @@ export function computeConsolidatedFinanceReport(params: {
           }
           payables.push({
             id: `exc_pay_${ss.expense.id}`,
+            payableKind: 'fornecedor',
             origin: 'excursoes',
             originLabel: 'Excursões',
             category: ss.expense.category || 'Fornecedor da excursão',
@@ -711,7 +900,7 @@ export function computeConsolidatedFinanceReport(params: {
         });
       }
 
-      // Movimentações de caixa — Pagamentos a fornecedores da excursão
+      // Movimentações de caixa — Pagamentos e estornos de fornecedores da excursão
       const expById = new Map(excExpenses.map((e) => [e.id, e]));
       for (const sp of excExpPayments) {
         if (!matchesDate(sp.paidDate)) continue;
@@ -722,11 +911,14 @@ export function computeConsolidatedFinanceReport(params: {
             exp?.supplierName,
             exp?.description,
             exp?.category,
+            sp.reason,
             sp.notes,
           ])
         ) {
           continue;
         }
+        const isRefund = sp.type === 'estorno';
+        const noteParts = [sp.reason, sp.notes].filter(Boolean).join(' — ');
         expenses.push({
           id: `exc_sp_${sp.id}`,
           origin: 'excursoes',
@@ -737,9 +929,11 @@ export function computeConsolidatedFinanceReport(params: {
           description: `${exc.name} · ${exp?.description || 'Despesa'}`,
           counterpartyName: exp?.supplierName || 'Fornecedor',
           method: sp.method,
-          isRefund: false,
-          netCashCents: nonNegativeInt(sp.amountCents),
-          notes: sp.notes,
+          isRefund,
+          netCashCents: isRefund
+            ? -nonNegativeInt(sp.amountCents)
+            : nonNegativeInt(sp.amountCents),
+          notes: noteParts,
           sourceRef: {
             module: 'excursoes',
             recordId: exc.id,
@@ -796,6 +990,7 @@ export function computeConsolidatedFinanceReport(params: {
         } else {
           payables.push({
             id: `man_pay_${e.id}`,
+            payableKind: 'despesa_manual',
             origin: 'manual',
             originLabel: 'Manual / Admin',
             category: e.category,
