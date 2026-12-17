@@ -10,6 +10,7 @@ import {
   ClipboardCheck,
   Clock,
   Compass,
+  Copy,
   Edit2,
   ExternalLink,
   Landmark,
@@ -45,6 +46,7 @@ interface ExcursionDetailPageProps {
   refreshToken: number;
   onBack: () => void;
   onEditExcursion: (excursionId: string, step?: 1 | 2) => void;
+  onOpenExcursion?: (excursionId: string) => void;
   onDataChanged: () => void;
 }
 
@@ -67,6 +69,7 @@ export const ExcursionDetailPage: React.FC<ExcursionDetailPageProps> = ({
   refreshToken,
   onBack,
   onEditExcursion,
+  onOpenExcursion,
   onDataChanged,
 }) => {
   const { showToast } = useToast();
@@ -190,6 +193,23 @@ export const ExcursionDetailPage: React.FC<ExcursionDetailPageProps> = ({
     onBack();
   };
 
+  const handleDuplicateExcursion = async () => {
+    const res = await defaultExcursionService.duplicateExcursion(excursion.id);
+    if (res.error || !res.excursion) {
+      showToast('error', 'Erro ao duplicar', res.error || 'Tente novamente.');
+      return;
+    }
+    showToast(
+      'success',
+      'Excursão duplicada',
+      `Criada como planejamento com roteiro e custos previstos (${res.excursion.name}).`
+    );
+    onDataChanged();
+    if (onOpenExcursion) {
+      onOpenExcursion(res.excursion.id);
+    }
+  };
+
   const tabsMeta: Array<{
     key: DetailTab;
     label: string;
@@ -298,41 +318,51 @@ export const ExcursionDetailPage: React.FC<ExcursionDetailPageProps> = ({
             )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 w-full lg:w-auto lg:shrink-0">
             <button
               type="button"
               onClick={() => onEditExcursion(excursion.id, 2)}
-              className="odyssey-btn-outline min-h-10 sm:min-h-9 px-3.5 text-xs"
+              className="odyssey-btn-outline min-h-10 sm:min-h-9 px-3.5 text-xs w-full sm:w-auto"
             >
-              <Calculator className="w-3.5 h-3.5 text-sky-400" />
+              <Calculator className="w-3.5 h-3.5 text-sky-400 shrink-0" />
               Calculadora
             </button>
 
             <button
               type="button"
               onClick={() => onEditExcursion(excursion.id, 1)}
-              className="odyssey-btn-outline min-h-10 sm:min-h-9 px-3.5 text-xs"
+              className="odyssey-btn-outline min-h-10 sm:min-h-9 px-3.5 text-xs w-full sm:w-auto"
             >
-              <Edit2 className="w-3.5 h-3.5 text-sky-400" />
+              <Edit2 className="w-3.5 h-3.5 text-sky-400 shrink-0" />
               Editar excursão
+            </button>
+
+            <button
+              type="button"
+              onClick={handleDuplicateExcursion}
+              className="odyssey-btn-outline min-h-10 sm:min-h-9 px-3.5 text-xs w-full sm:w-auto"
+              title="Duplicar roteiro, transporte e calculadora para uma nova viagem"
+            >
+              <Copy className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+              Duplicar
             </button>
 
             {excursion.status === 'cancelada' ? (
               <button
                 type="button"
                 onClick={handleReactivate}
-                className="inline-flex items-center gap-1.5 min-h-10 sm:min-h-9 px-3.5 text-xs font-medium text-sky-200 bg-sky-500/20 border border-sky-400/30 rounded-lg hover:bg-sky-500/30 transition-colors"
+                className="inline-flex items-center justify-center gap-1.5 min-h-10 sm:min-h-9 px-3.5 text-xs font-medium text-sky-200 bg-sky-500/20 border border-sky-400/30 rounded-lg hover:bg-sky-500/30 transition-colors w-full sm:w-auto"
               >
-                <RotateCcw className="w-3.5 h-3.5" />
+                <RotateCcw className="w-3.5 h-3.5 shrink-0" />
                 Reativar
               </button>
             ) : (
               <button
                 type="button"
                 onClick={() => setCancelDialogOpen(true)}
-                className="inline-flex items-center gap-1.5 min-h-10 sm:min-h-9 px-3.5 text-xs font-medium text-amber-300 bg-amber-500/15 border border-amber-400/30 rounded-lg hover:bg-amber-500/25 transition-colors"
+                className="inline-flex items-center justify-center gap-1.5 min-h-10 sm:min-h-9 px-3.5 text-xs font-medium text-amber-300 bg-amber-500/15 border border-amber-400/30 rounded-lg hover:bg-amber-500/25 transition-colors w-full sm:w-auto"
               >
-                <Ban className="w-3.5 h-3.5" />
+                <Ban className="w-3.5 h-3.5 shrink-0" />
                 Cancelar
               </button>
             )}
@@ -340,9 +370,9 @@ export const ExcursionDetailPage: React.FC<ExcursionDetailPageProps> = ({
             <button
               type="button"
               onClick={() => setDeleteDialogOpen(true)}
-              className="inline-flex items-center gap-1.5 min-h-10 sm:min-h-9 px-3.5 text-xs font-medium text-red-300 bg-red-500/10 border border-red-400/25 rounded-lg hover:bg-red-500/20 transition-colors"
+              className="col-span-2 sm:col-span-1 inline-flex items-center justify-center gap-1.5 min-h-10 sm:min-h-9 px-3.5 text-xs font-medium text-red-300 bg-red-500/10 border border-red-400/25 rounded-lg hover:bg-red-500/20 transition-colors w-full sm:w-auto"
             >
-              <Trash2 className="w-3.5 h-3.5" />
+              <Trash2 className="w-3.5 h-3.5 shrink-0" />
               Excluir
             </button>
           </div>
@@ -764,7 +794,7 @@ export const ExcursionDetailPage: React.FC<ExcursionDetailPageProps> = ({
                     setDeleteDialogOpen(false);
                     setCancelDialogOpen(true);
                   }}
-                  className="inline-flex items-center justify-center w-full sm:w-auto rounded-[0.55rem] bg-amber-600 hover:bg-amber-500 border border-amber-400/30 text-white font-medium min-h-10 sm:min-h-9 px-3.5 text-xs transition-colors whitespace-nowrap"
+                  className="inline-flex items-center justify-center w-full sm:w-auto rounded-[0.55rem] bg-amber-600 hover:bg-amber-500 border border-amber-400/30 text-white font-medium min-h-10 sm:min-h-9 px-3.5 py-2 text-xs text-center transition-colors"
                 >
                   <Ban className="w-3.5 h-3.5 mr-1.5" />
                   Cancelar e preservar histórico

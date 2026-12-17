@@ -194,6 +194,7 @@
   align-items: center;
   justify-content: center;
   gap: 0.45rem;
+  max-width: 100%;
   border-radius: 0.55rem;
   background: var(--primary);
   color: #ffffff;
@@ -219,6 +220,7 @@
   align-items: center;
   justify-content: center;
   gap: 0.45rem;
+  max-width: 100%;
   border-radius: 0.55rem;
   border: 1px solid rgba(255, 255, 255, 0.12);
   background: rgba(255, 255, 255, 0.05);
@@ -245,6 +247,7 @@
   align-items: center;
   justify-content: center;
   gap: 0.45rem;
+  max-width: 100%;
   border-radius: 0.55rem;
   background: rgba(220, 38, 38, 0.88);
   color: #ffffff;
@@ -1800,6 +1803,9 @@ progress::-moz-progress-bar {
   .main-shell,
   .collapsed .main-shell {
     margin-left: 0;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
   }
 
   .collapsed .sidebar {
@@ -1874,6 +1880,8 @@ progress::-moz-progress-bar {
     position: sticky;
     top: 0;
     z-index: 30;
+    width: 100%;
+    max-width: 100%;
     height: auto;
     min-height: 50px;
     padding: calc(4px + env(safe-area-inset-top, 0px)) 10px 4px 6px;
@@ -1951,6 +1959,11 @@ progress::-moz-progress-bar {
   .odyssey-btn-outline,
   .odyssey-btn-danger {
     min-height: 42px;
+    white-space: normal;
+    text-align: center;
+    line-height: 1.25;
+    padding-top: 8px;
+    padding-bottom: 8px;
   }
 
   .mobile-bottom-nav {
@@ -2006,6 +2019,9 @@ progress::-moz-progress-bar {
   }
 
   .page-content {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
     padding: 14px 12px calc(76px + env(safe-area-inset-bottom, 0px));
   }
 
@@ -2014,6 +2030,30 @@ progress::-moz-progress-bar {
     align-items: stretch;
     gap: 12px;
     margin-bottom: 14px;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .welcome-row > div {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .welcome-actions {
+    width: 100%;
+    max-width: 100%;
+    flex-wrap: wrap;
+  }
+
+  .section-heading {
+    flex-wrap: wrap;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .section-heading > div {
+    min-width: 0;
+    max-width: 100%;
   }
 
   .welcome-row h1 { font-size: 22px; line-height: 1.25; }
@@ -2038,6 +2078,8 @@ progress::-moz-progress-bar {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 10px;
+    min-width: 0;
+    max-width: 100%;
     background: transparent;
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
@@ -2045,6 +2087,10 @@ progress::-moz-progress-bar {
     box-shadow: none;
     padding: 0;
     margin-bottom: 16px;
+  }
+
+  .metrics > .metric:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
   }
 
   .metric {
@@ -2056,6 +2102,7 @@ progress::-moz-progress-bar {
     padding: 12px;
     box-shadow: var(--shadow-soft);
     min-width: 0;
+    max-width: 100%;
   }
 
   .metric:nth-child(n) {
@@ -2136,26 +2183,24 @@ progress::-moz-progress-bar {
 
   .view-tabs {
     display: flex;
-    flex-wrap: nowrap !important;
+    flex-wrap: wrap !important;
     width: 100%;
     max-width: 100%;
-    overflow-x: auto;
-    scrollbar-width: none;
-    -webkit-overflow-scrolling: touch;
-  }
-
-  .view-tabs::-webkit-scrollbar {
-    display: none;
+    gap: 4px;
+    overflow-x: visible;
   }
 
   .view-tabs button {
-    flex: 0 0 auto;
+    flex: 1 1 auto;
+    min-width: 0;
     justify-content: center;
     min-height: 40px;
     height: auto;
-    padding: 8px 12px;
-    font-size: 12px;
-    white-space: nowrap;
+    padding: 7px 10px;
+    font-size: 11.5px;
+    line-height: 1.2;
+    white-space: normal;
+    text-align: center;
   }
 
   .view-tabs.view-tabs-equal {
@@ -2165,7 +2210,7 @@ progress::-moz-progress-bar {
   .view-tabs.view-tabs-equal button {
     flex: 1 1 0;
     min-width: 0;
-    padding: 8px 6px;
+    padding: 7px 6px;
   }
 
   .month-calendar .calendar-day {
@@ -2187,13 +2232,20 @@ progress::-moz-progress-bar {
   .week-calendar .day-number { width: auto; height: auto; justify-content: flex-start; gap: 8px; border-radius: 6px; }
   .week-calendar .mobile-week-day-label { display: inline; font-size: 13px; font-weight: 600; color: #f8fafc; text-transform: capitalize; }
 
-  .lower-grid { gap: 14px; margin-top: 16px; }
-  .content-band { padding: 16px 14px; border-radius: 14px; }
+  .lower-grid { gap: 14px; margin-top: 16px; min-width: 0; max-width: 100%; }
+  .lower-grid > *,
+  .calendar-section,
+  .calendar-main {
+    min-width: 0;
+    max-width: 100%;
+  }
+  .content-band { padding: 16px 14px; border-radius: 14px; min-width: 0; max-width: 100%; }
   .occupancy-table { display: none; }
-  .occupancy-mobile-list { display: grid; gap: 10px; margin-top: 14px; }
+  .occupancy-mobile-list { display: grid; gap: 10px; margin-top: 14px; min-width: 0; max-width: 100%; }
   .occupancy-mobile-card {
     width: 100%;
     min-width: 0;
+    max-width: 100%;
     overflow: hidden;
     text-align: left;
     border: 1px solid rgba(255, 255, 255, 0.10);
@@ -2202,6 +2254,13 @@ progress::-moz-progress-bar {
     padding: 14px;
     display: grid;
     gap: 10px;
+  }
+  .occupancy-mobile-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 8px;
+    min-width: 0;
   }
   .page-footer { flex-direction: column; gap: 6px; text-align: center; }
 }

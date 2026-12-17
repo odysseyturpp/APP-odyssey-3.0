@@ -525,11 +525,11 @@ export const AgencyOperationDetailPanel: React.FC<AgencyOperationDetailPanelProp
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto lg:shrink-0">
             <select
               value={op.status}
               onChange={(e) => handleStatusChange(e.target.value as AgencyOperationStatus)}
-              className="odyssey-select w-auto min-w-[195px] text-xs"
+              className="odyssey-select w-full sm:w-auto sm:min-w-[195px] text-xs"
               aria-label="Alterar situação da operação"
             >
               {(op.isSale ? AGENCY_SALE_STATUS_IDS : AGENCY_STATUSES.map((s) => s.id)).map(
@@ -1386,7 +1386,7 @@ export const AgencyOperationDetailPanel: React.FC<AgencyOperationDetailPanelProp
             onSubmit={handleSubmitSupplierTx}
             className="rounded-xl border border-white/10 bg-white/[0.025] p-3.5 space-y-3"
           >
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-medium text-slate-200">
                 Registrar pagamento ao fornecedor
               </span>
@@ -1567,13 +1567,13 @@ export const AgencyOperationDetailPanel: React.FC<AgencyOperationDetailPanelProp
               </label>
             </div>
 
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <input
                 type="text"
                 value={docNotes}
                 onChange={(e) => setDocNotes(e.target.value)}
                 placeholder="Observação curta (opcional)"
-                className="odyssey-input text-xs flex-1"
+                className="odyssey-input text-xs flex-1 min-w-0"
               />
               <button
                 type="submit"

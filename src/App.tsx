@@ -24,6 +24,12 @@ export default function App() {
   const [pendingAgencyOperationId, setPendingAgencyOperationId] = useState<string | null>(
     null
   );
+  const [pendingAgencyClientSearch, setPendingAgencyClientSearch] = useState<string | null>(
+    null
+  );
+  const [pendingAgencySupplierId, setPendingAgencySupplierId] = useState<string | null>(
+    null
+  );
   const [pendingPackageId, setPendingPackageId] = useState<string | null>(null);
 
   const [refreshToken, setRefreshToken] = useState(0);
@@ -149,6 +155,16 @@ export default function App() {
     setRoute('agencia');
   }, []);
 
+  const openAgencyClient = useCallback((clientQuery: string) => {
+    setPendingAgencyClientSearch(clientQuery);
+    setRoute('agencia');
+  }, []);
+
+  const openAgencySupplier = useCallback((supplierId: string) => {
+    setPendingAgencySupplierId(supplierId);
+    setRoute('agencia');
+  }, []);
+
   const openPackageDetail = useCallback((packageId: string) => {
     setPendingPackageId(packageId);
     setRoute('pacotes');
@@ -240,6 +256,9 @@ export default function App() {
         refreshToken={refreshToken}
         onSearchSelectExcursion={openExcursionDetail}
         onSearchSelectPackage={openPackageDetail}
+        onSearchSelectAgencyOperation={openAgencyOperation}
+        onSearchSelectAgencyClient={openAgencyClient}
+        onSearchSelectAgencySupplier={openAgencySupplier}
         onDataChanged={bumpRefresh}
         primaryAction={primaryAction}
         onNavigate={(nextRoute) => {
@@ -360,6 +379,7 @@ export default function App() {
                 refreshToken={refreshToken}
                 onBack={() => setRoute('excursoes')}
                 onEditExcursion={openEditExcursion}
+                onOpenExcursion={openExcursionDetail}
                 onDataChanged={bumpRefresh}
               />
             )}
@@ -369,7 +389,13 @@ export default function App() {
                 refreshToken={refreshToken}
                 createSignal={agencyCreateSignal}
                 initialOperationId={pendingAgencyOperationId}
+                initialClientSearch={pendingAgencyClientSearch}
+                initialSupplierId={pendingAgencySupplierId}
                 onClearInitialOperation={() => setPendingAgencyOperationId(null)}
+                onClearInitialNavigation={() => {
+                  setPendingAgencyClientSearch(null);
+                  setPendingAgencySupplierId(null);
+                }}
                 onDataChanged={bumpRefresh}
               />
             )}

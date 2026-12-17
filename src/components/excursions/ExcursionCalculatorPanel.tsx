@@ -1669,8 +1669,8 @@ export const ExcursionCalculatorPanel: React.FC<ExcursionCalculatorPanelProps> =
               Considera custos fixos, variáveis por passageiro, taxas de venda e capacidade real ({evaluation.operationalCapacity} assentos)
             </p>
           </div>
-          <div className="flex items-center gap-2 text-xs w-full sm:w-auto justify-between sm:justify-end">
-            <label className="text-slate-300 font-medium whitespace-nowrap">
+          <div className="flex flex-wrap items-center gap-2 text-xs w-full sm:w-auto justify-between sm:justify-end">
+            <label className="text-slate-300 font-medium">
               Simulação personalizada (pagantes):
             </label>
             <input
@@ -1808,19 +1808,19 @@ export const ExcursionCalculatorPanel: React.FC<ExcursionCalculatorPanelProps> =
         <button
           type="button"
           onClick={() => setShowFormulas((v) => !v)}
-          className="w-full px-6 py-4 flex items-center justify-between text-left hover:bg-white/[0.03] transition-colors"
+          className="w-full px-4 sm:px-6 py-4 flex items-center justify-between gap-2 text-left hover:bg-white/[0.03] transition-colors"
         >
           <span className="text-xs font-semibold text-slate-200">
             Fórmulas e memória de cálculo utilizadas pelo motor financeiro
           </span>
           {showFormulas ? (
-            <ChevronUp className="w-4 h-4 text-sky-300" />
+            <ChevronUp className="w-4 h-4 text-sky-300 shrink-0" />
           ) : (
-            <ChevronDown className="w-4 h-4 text-slate-400" />
+            <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
           )}
         </button>
         {showFormulas && (
-          <div className="px-6 pb-5 pt-3 border-t border-white/10 space-y-2 text-xs text-slate-300 font-mono">
+          <div className="px-4 sm:px-6 pb-5 pt-3 border-t border-white/10 space-y-2 text-xs text-slate-300 font-mono">
             <p>{evaluation.formulas.suggestedPriceFormula}</p>
             <p>{evaluation.formulas.marginFormula}</p>
             <p>{evaluation.formulas.markupFormula}</p>

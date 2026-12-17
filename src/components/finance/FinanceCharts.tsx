@@ -36,7 +36,7 @@ export const FinanceCharts: React.FC<FinanceChartsProps> = ({ report }) => {
       {/* Linha 1: Receitas x Despesas + Evolução do Caixa */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
         <section className="content-band space-y-4">
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h3 className="text-sm font-semibold text-white flex items-center gap-2">
                 <BarChart3 className="w-4 h-4 text-sky-400" />
@@ -120,7 +120,7 @@ export const FinanceCharts: React.FC<FinanceChartsProps> = ({ report }) => {
         </section>
 
         <section className="content-band space-y-4">
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h3 className="text-sm font-semibold text-white flex items-center gap-2">
                 <TrendingUp className="w-4 h-4 text-sky-400" />
@@ -221,7 +221,7 @@ export const FinanceCharts: React.FC<FinanceChartsProps> = ({ report }) => {
                 </svg>
               </div>
 
-              <div className="flex items-center justify-between text-[11px] text-slate-400 pt-2 border-t border-white/10">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400 pt-2 border-t border-white/10">
                 <span>
                   Contas a receber:{' '}
                   <strong className="font-mono text-amber-300">

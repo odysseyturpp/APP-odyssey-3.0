@@ -56,6 +56,11 @@ import {
   supplierOffersService,
 } from '../domain/supplierEngine';
 import { parseGooglePlaceToDestination } from '../components/excursions/DestinationAutocomplete';
+import {
+  buildDirectPassengersCsv,
+  buildFinanceCsv,
+  buildWhatsAppUrl,
+} from '../domain/csvExport';
 import { CostItem } from '../types/domain';
 
 function createTestContext() {
@@ -5845,6 +5850,109 @@ test('Estrategia de persistencia local e portabilidade: snapshot integral dos 5 
   assert.equal(targetDb.inspectHealth().healthy, true);
   assert.equal(targetDb.read().excursions.length, 1);
 });
+
+test('Produtividade: duplicacao de excursao, exportacao CSV (Excel BR) e link WhatsApp seguro', async () => {
+  const ctx = createTestContext();
+
+  // 1. Criar excursão completa com embarque, custo incorrido e passageiro direto
+  const draft = createEmptyExcursionDraft();
+  draft.name = 'Olímpia Thermas';
+  draft.departureDate = '2027-11-10';
+  draft.returnDate = '2027-11-12';
+  draft.modality = 'pernoite';
+  draft.primaryDestination = createManualDestination('Olímpia', 'SP');
+  draft.caravanasRegistered = true;
+  draft.caravanasUrl = 'https://caravanas.app/olimpia';
+  draft.boardingPoints = [
+    {
+      id: 'bp_1',
+      name: 'Terminal Rodoviário',
+      address: 'Centro',
+      city: 'Presidente Prudente',
+      reference: '',
+      boardingTime: '06:00',
+      order: 1,
+      notes: '',
+    },
+  ];
+  draft.transport.blockedSeats = ['10', '11'];
+  draft.pricingConfig.currentSalePriceCents = 59000;
+  const excRes = await ctx.excursionService.saveExcursion(draft);
+  assert.ok(excRes.excursion);
+
+  await ctx.excursionService.saveCostItem({
+    excursionId: excRes.excursion.id,
+    category: 'transporte',
+    subcategory: 'Fretamento',
+    description: 'Fretamento executivo',
+    quantity: 1,
+    unitValueCents: 650000,
+    unitType: 'fixo',
+    status: 'incorrido',
+    notes: '',
+  });
+
+  await ctx.managementService.saveDirectPassenger({
+    excursionId: excRes.excursion.id,
+    fullName: '=HYPERLINK("bad") Fernanda',
+    cpf: '',
+    whatsapp: '(18) 99123-4567',
+    seatNumber: '12',
+    chargedValueCents: 59000,
+    hasLapChild: false,
+    lapChildName: '',
+    lapChildNotes: '',
+    blockStatus: 'ativo',
+    notes: 'Embarque centro',
+    initialPayment: {
+      amountCents: 20000,
+      date: '2027-10-01',
+      method: 'pix',
+      notes: '',
+    },
+  });
+
+  // 2. Duplicar excursão: deve clonar roteiro/embarques/custos previstos sem copiar passageiros nem bloqueios
+  const dupRes = await ctx.excursionService.duplicateExcursion(excRes.excursion.id);
+  assert.ok(dupRes.excursion);
+  assert.notEqual(dupRes.excursion.id, excRes.excursion.id);
+  assert.equal(dupRes.excursion.name, 'Olímpia Thermas (Cópia)');
+  assert.equal(dupRes.excursion.status, 'planejamento');
+  assert.equal(dupRes.excursion.caravanasRegistered, false);
+  assert.equal(dupRes.excursion.transport.blockedSeats.length, 0);
+  assert.equal(dupRes.excursion.boardingPoints.length, 1);
+  assert.notEqual(dupRes.excursion.boardingPoints[0].id, 'bp_1');
+
+  const dupDetail = await ctx.excursionService.getExcursionDetail(dupRes.excursion.id);
+  assert.ok(dupDetail);
+  assert.equal(dupDetail.costs.length, 1);
+  assert.equal(dupDetail.costs[0].status, 'previsto');
+  assert.equal(dupDetail.directSummaries.length, 0);
+
+  // 3. Exportação CSV de passageiros diretos (UTF-8 BOM + ";" + proteção contra fórmula)
+  const origDetail = await ctx.excursionService.getExcursionDetail(excRes.excursion.id);
+  assert.ok(origDetail);
+  const paxCsv = buildDirectPassengersCsv(origDetail.excursion.name, origDetail.directSummaries);
+  assert.ok(paxCsv.startsWith('\uFEFF'));
+  assert.ok(paxCsv.includes('Excursão;Poltrona;Passageiro;CPF;WhatsApp'));
+  assert.ok(paxCsv.includes("'=HYPERLINK"));
+  assert.ok(paxCsv.includes('590,00'));
+  assert.ok(paxCsv.includes('390,00'));
+
+  // 4. Exportação CSV do Financeiro Consolidado
+  const report = await ctx.financeService.getConsolidatedReport();
+  const finCsv = buildFinanceCsv('revenues', report);
+  assert.ok(finCsv.startsWith('\uFEFFData;Origem;Descrição'));
+  assert.ok(finCsv.includes('200,00'));
+
+  // 5. Link WhatsApp normalizado
+  assert.equal(
+    buildWhatsAppUrl('(18) 99123-4567'),
+    'https://wa.me/5518991234567'
+  );
+  assert.equal(buildWhatsAppUrl('12345'), null);
+});
+
 
 
 

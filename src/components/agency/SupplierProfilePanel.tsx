@@ -311,11 +311,11 @@ export const SupplierProfilePanel: React.FC<SupplierProfilePanelProps> = ({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto lg:shrink-0">
             <select
               value={sup.status}
               onChange={(e) => handleStatusChange(e.target.value as SupplierStatus)}
-              className="odyssey-select w-auto min-w-[165px] text-xs"
+              className="odyssey-select w-full sm:w-auto sm:min-w-[165px] text-xs"
               aria-label="Alterar situação do fornecedor"
             >
               {SUPPLIER_STATUSES.map((st) => (
@@ -397,7 +397,7 @@ export const SupplierProfilePanel: React.FC<SupplierProfilePanelProps> = ({
               {formatBRL(profile.totals.totalPaidCents)}
             </span>
           </div>
-          <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3">
+          <div className="col-span-2 sm:col-span-1 rounded-xl border border-white/10 bg-white/[0.03] p-3">
             <span className="text-[11px] text-slate-400 block">Saldo a pagar</span>
             <span
               className={`font-mono text-base font-semibold tabular-nums ${
@@ -852,62 +852,111 @@ export const SupplierProfilePanel: React.FC<SupplierProfilePanelProps> = ({
             Nenhuma reserva com localizador ou bilhete registrado para este fornecedor.
           </p>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="occupancy-table">
-              <thead>
-                <tr>
-                  <th>Venda / Cliente</th>
-                  <th>Localizador</th>
-                  <th>Confirmação / Bilhete</th>
-                  <th>Emissão / Prazo</th>
-                  <th>Situação</th>
-                  <th className="text-right">Ação</th>
-                </tr>
-              </thead>
-              <tbody>
-                {linkedReservations.map((s) => (
-                  <tr key={s.operation.id}>
-                    <td>
-                      <span className="font-mono text-[11px] text-sky-300 font-semibold mr-1.5">
+          <>
+            <div className="overflow-x-auto">
+              <table className="occupancy-table">
+                <thead>
+                  <tr>
+                    <th>Venda / Cliente</th>
+                    <th>Localizador</th>
+                    <th>Confirmação / Bilhete</th>
+                    <th>Emissão / Prazo</th>
+                    <th>Situação</th>
+                    <th className="text-right">Ação</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {linkedReservations.map((s) => (
+                    <tr key={s.operation.id}>
+                      <td>
+                        <span className="font-mono text-[11px] text-sky-300 font-semibold mr-1.5">
+                          {s.operation.code}
+                        </span>
+                        {s.operation.clientName}
+                        <small>{s.operation.destination || s.operation.description}</small>
+                      </td>
+                      <td className="font-mono">{s.operation.booking.locator || '—'}</td>
+                      <td className="font-mono">
+                        {s.operation.booking.confirmationCode ||
+                          s.operation.booking.ticketNumber ||
+                          '—'}
+                      </td>
+                      <td className="font-mono text-xs">
+                        {s.operation.booking.issueDate
+                          ? formatDateBR(s.operation.booking.issueDate)
+                          : '—'}
+                        {s.operation.booking.deadlineDate
+                          ? ` · Lim. ${formatDateBR(s.operation.booking.deadlineDate)}`
+                          : ''}
+                      </td>
+                      <td>
+                        <AgencyOperationStatusLabel
+                          status={s.operation.status}
+                          productType={s.operation.productType}
+                        />
+                      </td>
+                      <td className="text-right">
+                        <button
+                          type="button"
+                          onClick={() => onOpenAgencyOperation(s.operation.id)}
+                          className="odyssey-btn-outline h-8 px-2.5 text-[11px]"
+                        >
+                          Abrir reserva
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="occupancy-mobile-list">
+              {linkedReservations.map((s) => (
+                <div key={s.operation.id} className="occupancy-mobile-card space-y-2">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <span className="font-mono text-[11px] text-sky-300 font-semibold block">
                         {s.operation.code}
                       </span>
-                      {s.operation.clientName}
-                      <small>{s.operation.destination || s.operation.description}</small>
-                    </td>
-                    <td className="font-mono">{s.operation.booking.locator || '—'}</td>
-                    <td className="font-mono">
+                      <span className="text-sm font-semibold text-white block truncate">
+                        {s.operation.clientName}
+                      </span>
+                      <span className="text-xs text-slate-400 block truncate">
+                        {s.operation.destination || s.operation.description}
+                      </span>
+                    </div>
+                    <AgencyOperationStatusLabel
+                      status={s.operation.status}
+                      productType={s.operation.productType}
+                    />
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-slate-300 pt-1.5 border-t border-white/10">
+                    <span>Loc: {s.operation.booking.locator || '—'}</span>
+                    <span>
+                      Conf/Bil:{' '}
                       {s.operation.booking.confirmationCode ||
                         s.operation.booking.ticketNumber ||
                         '—'}
-                    </td>
-                    <td className="font-mono text-xs">
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-white/10 text-[11px] text-slate-400">
+                    <span className="font-mono">
                       {s.operation.booking.issueDate
-                        ? formatDateBR(s.operation.booking.issueDate)
-                        : '—'}
-                      {s.operation.booking.deadlineDate
-                        ? ` · Lim. ${formatDateBR(s.operation.booking.deadlineDate)}`
-                        : ''}
-                    </td>
-                    <td>
-                      <AgencyOperationStatusLabel
-                        status={s.operation.status}
-                        productType={s.operation.productType}
-                      />
-                    </td>
-                    <td className="text-right">
-                      <button
-                        type="button"
-                        onClick={() => onOpenAgencyOperation(s.operation.id)}
-                        className="odyssey-btn-outline h-8 px-2.5 text-[11px]"
-                      >
-                        Abrir reserva
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                        ? `Emissão ${formatDateBR(s.operation.booking.issueDate)}`
+                        : 'Sem emissão'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => onOpenAgencyOperation(s.operation.id)}
+                      className="odyssey-btn-outline h-8 px-2.5 text-[11px]"
+                    >
+                      Abrir reserva
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </>
         )}
       </section>
 
@@ -1004,24 +1053,51 @@ export const SupplierProfilePanel: React.FC<SupplierProfilePanelProps> = ({
 
             <div className="occupancy-mobile-list">
               {profile.payables.map((p) => (
-                <div key={p.id} className="occupancy-mobile-card">
+                <div key={p.id} className="occupancy-mobile-card space-y-2">
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
-                      <span className="text-[11px] text-sky-300 font-semibold">
+                      <span className="text-[11px] text-sky-300 font-semibold block">
                         {p.source === 'agencia' ? 'Agência' : 'Excursão'} ·{' '}
                         {p.codeOrExcursion}
                       </span>
                       <div className="text-xs text-slate-300 truncate">
                         {p.description}
                       </div>
+                      <span className="text-[10.5px] text-slate-400">
+                        {p.statusLabel}
+                        {p.dueDate ? ` · Venc. ${formatDateBR(p.dueDate)}` : ''}
+                      </span>
                     </div>
-                    <span className="text-xs font-mono font-semibold text-amber-300">
+                    <span
+                      className={`text-xs font-mono font-semibold shrink-0 tabular-nums ${
+                        p.isOverdue
+                          ? 'text-red-400'
+                          : p.pendingCents > 0
+                            ? 'text-amber-300'
+                            : 'text-slate-300'
+                      }`}
+                    >
                       {formatBRL(p.pendingCents)}
                     </span>
                   </div>
-                  <div className="flex justify-between text-[11px] text-slate-400 font-mono">
+                  <div className="flex flex-wrap justify-between gap-2 text-[11px] text-slate-400 font-mono">
                     <span>Contratado {formatBRL(p.contractedCents)}</span>
                     <span>Pago {formatBRL(p.paidCents)}</span>
+                  </div>
+                  <div className="flex items-center justify-end pt-1.5 border-t border-white/10">
+                    {p.operationId ? (
+                      <button
+                        type="button"
+                        onClick={() => onOpenAgencyOperation(p.operationId!)}
+                        className="odyssey-btn-outline h-8 px-2.5 text-[11px]"
+                      >
+                        Pagar / Abrir
+                      </button>
+                    ) : (
+                      <span className="text-[11px] text-slate-400">
+                        Gerir na excursão
+                      </span>
+                    )}
                   </div>
                 </div>
               ))}
@@ -1138,13 +1214,13 @@ export const SupplierProfilePanel: React.FC<SupplierProfilePanelProps> = ({
               </label>
             </div>
 
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <input
                 type="text"
                 value={docNotes}
                 onChange={(e) => setDocNotes(e.target.value)}
                 placeholder="Observação curta (opcional)"
-                className="odyssey-input text-xs flex-1"
+                className="odyssey-input text-xs flex-1 min-w-0"
               />
               <button
                 type="submit"

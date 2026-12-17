@@ -363,24 +363,28 @@ export const PackagesPage: React.FC<PackagesPageProps> = ({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2.5 pt-2.5 border-t border-white/10 text-xs text-slate-400">
-          <div className="flex flex-wrap items-center gap-2">
-            <span>Período:</span>
-            <input
-              type="date"
-              value={periodStart}
-              onChange={(e) => setPeriodStart(e.target.value)}
-              className="odyssey-input w-auto font-mono px-2.5"
-              aria-label="Período início"
-            />
-            <span>até</span>
-            <input
-              type="date"
-              value={periodEnd}
-              onChange={(e) => setPeriodEnd(e.target.value)}
-              className="odyssey-input w-auto font-mono px-2.5"
-              aria-label="Período fim"
-            />
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pt-2.5 border-t border-white/10 text-xs text-slate-400">
+          <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center w-full sm:w-auto">
+            <label className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-2">
+              <span>Período de:</span>
+              <input
+                type="date"
+                value={periodStart}
+                onChange={(e) => setPeriodStart(e.target.value)}
+                className="odyssey-input w-full sm:w-auto font-mono px-2.5"
+                aria-label="Período início"
+              />
+            </label>
+            <label className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-2">
+              <span>até:</span>
+              <input
+                type="date"
+                value={periodEnd}
+                onChange={(e) => setPeriodEnd(e.target.value)}
+                className="odyssey-input w-full sm:w-auto font-mono px-2.5"
+                aria-label="Período fim"
+              />
+            </label>
           </div>
 
           {hasFilters && (

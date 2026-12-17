@@ -150,48 +150,48 @@ export const ExcursionClosingPanel: React.FC<ExcursionClosingPanelProps> = ({
 
           <div className="space-y-3 text-xs">
             <div className="p-3.5 rounded-xl bg-white/[0.03] border border-white/10 space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-slate-300 inline-flex items-center gap-1.5">
-                  <Users className="w-3.5 h-3.5 text-sky-400" />
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-300 inline-flex items-center gap-1.5 min-w-0">
+                  <Users className="w-3.5 h-3.5 text-sky-400 shrink-0" />
                   Vendas diretas ({closing.activeDirectPassengersCount} bloqueio(s) ativo(s))
                 </span>
-                <span className="font-mono font-semibold text-white tabular-nums">
+                <span className="font-mono font-semibold text-white tabular-nums shrink-0">
                   {formatBRL(closing.directContractedCents)}
                 </span>
               </div>
-              <div className="flex items-center justify-between">
-                <span className="text-slate-300 inline-flex items-center gap-1.5">
-                  <Landmark className="w-3.5 h-3.5 text-emerald-400" />
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-300 inline-flex items-center gap-1.5 min-w-0">
+                  <Landmark className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
                   Repasses líquidos Caravanas ({closing.caravanasTransferCount} lançamento(s))
                 </span>
-                <span className="font-mono font-semibold text-white tabular-nums">
+                <span className="font-mono font-semibold text-white tabular-nums shrink-0">
                   {formatBRL(closing.caravanasNetTotalCents)}
                 </span>
               </div>
-              <div className="pt-2 border-t border-white/10 flex items-center justify-between">
+              <div className="pt-2 border-t border-white/10 flex items-center justify-between gap-2">
                 <span className="font-semibold text-white">Receita consolidada</span>
-                <span className="font-mono font-bold text-sky-300 tabular-nums">
+                <span className="font-mono font-bold text-sky-300 tabular-nums shrink-0">
                   {formatBRL(closing.consolidatedRevenueCents)}
                 </span>
               </div>
             </div>
 
             <div className="p-3.5 rounded-xl bg-white/[0.03] border border-white/10 space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-slate-300 inline-flex items-center gap-1.5">
-                  <Receipt className="w-3.5 h-3.5 text-amber-400" />
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-300 inline-flex items-center gap-1.5 min-w-0">
+                  <Receipt className="w-3.5 h-3.5 text-amber-400 shrink-0" />
                   Custos e fornecedores contratados
                 </span>
-                <span className="font-mono font-semibold text-amber-300 tabular-nums">
+                <span className="font-mono font-semibold text-amber-300 tabular-nums shrink-0">
                   − {formatBRL(closing.expensesContractedCents)}
                 </span>
               </div>
-              <div className="pt-2 border-t border-white/10 flex items-center justify-between text-sm">
+              <div className="pt-2 border-t border-white/10 flex items-center justify-between gap-2 text-sm">
                 <span className="font-semibold text-white">
                   Resultado financeiro estimado
                 </span>
                 <span
-                  className={`font-mono font-bold tabular-nums ${
+                  className={`font-mono font-bold tabular-nums shrink-0 ${
                     closing.estimatedResultCents >= 0 ? 'text-emerald-400' : 'text-red-400'
                   }`}
                 >
@@ -215,28 +215,28 @@ export const ExcursionClosingPanel: React.FC<ExcursionClosingPanelProps> = ({
 
           <div className="space-y-3 text-xs">
             <div className="p-3.5 rounded-xl bg-white/[0.03] border border-white/10 space-y-2">
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <span className="text-slate-300">Recebido de passageiros diretos</span>
-                <span className="font-mono font-semibold text-emerald-400 tabular-nums">
+                <span className="font-mono font-semibold text-emerald-400 tabular-nums shrink-0">
                   {formatBRL(closing.directReceivedCents)}
                 </span>
               </div>
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <span className="text-slate-300">Repasses líquidos Caravanas</span>
-                <span className="font-mono font-semibold text-emerald-400 tabular-nums">
+                <span className="font-mono font-semibold text-emerald-400 tabular-nums shrink-0">
                   {formatBRL(closing.caravanasNetTotalCents)}
                 </span>
               </div>
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <span className="text-slate-300">Pago aos fornecedores</span>
-                <span className="font-mono font-semibold text-red-300 tabular-nums">
+                <span className="font-mono font-semibold text-red-300 tabular-nums shrink-0">
                   − {formatBRL(closing.cashPaidCents)}
                 </span>
               </div>
-              <div className="pt-2 border-t border-white/10 flex items-center justify-between text-sm">
+              <div className="pt-2 border-t border-white/10 flex items-center justify-between gap-2 text-sm">
                 <span className="font-semibold text-white">Saldo de caixa atual</span>
                 <span
-                  className={`font-mono font-bold tabular-nums ${
+                  className={`font-mono font-bold tabular-nums shrink-0 ${
                     closing.cashBalanceCents >= 0 ? 'text-emerald-400' : 'text-red-400'
                   }`}
                 >
@@ -246,28 +246,28 @@ export const ExcursionClosingPanel: React.FC<ExcursionClosingPanelProps> = ({
             </div>
 
             <div className="p-3.5 rounded-xl bg-white/[0.03] border border-white/10 space-y-2">
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <span className="text-slate-300">
                   Saldo pendente a receber (passageiros)
                 </span>
-                <span className="font-mono font-semibold text-amber-300 tabular-nums">
+                <span className="font-mono font-semibold text-amber-300 tabular-nums shrink-0">
                   {formatBRL(closing.directPendingCents)}
                 </span>
               </div>
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <span className="text-slate-300">
                   Saldo pendente a pagar (fornecedores)
                 </span>
-                <span className="font-mono font-semibold text-amber-300 tabular-nums">
+                <span className="font-mono font-semibold text-amber-300 tabular-nums shrink-0">
                   {formatBRL(closing.expensesPendingCents)}
                 </span>
               </div>
               {closing.directPendingRefundsCents > 0 && (
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-2">
                   <span className="text-red-300">
                     Devoluções pendentes (bloqueios liberados/cancelados)
                   </span>
-                  <span className="font-mono font-semibold text-red-400 tabular-nums">
+                  <span className="font-mono font-semibold text-red-400 tabular-nums shrink-0">
                     {formatBRL(closing.directPendingRefundsCents)}
                   </span>
                 </div>

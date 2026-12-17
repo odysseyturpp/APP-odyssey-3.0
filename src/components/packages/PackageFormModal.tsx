@@ -472,7 +472,7 @@ export const PackageFormModal: React.FC<PackageFormModalProps> = ({
                 />
               </div>
 
-              <div className="grid grid-cols-3 gap-2.5 md:col-span-2">
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 md:col-span-2">
                 <div>
                   <label className="odyssey-label">Dias</label>
                   <input
@@ -493,7 +493,7 @@ export const PackageFormModal: React.FC<PackageFormModalProps> = ({
                     className="odyssey-input font-mono"
                   />
                 </div>
-                <div>
+                <div className="col-span-2 sm:col-span-1">
                   <label className="odyssey-label">Base viajantes</label>
                   <input
                     type="number"

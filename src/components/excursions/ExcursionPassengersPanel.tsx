@@ -955,92 +955,160 @@ export const ExcursionPassengersPanel: React.FC<ExcursionPassengersPanelProps> =
             </p>
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="occupancy-table mt-0!">
-              <thead>
-                <tr>
-                  <th>Participante</th>
-                  <th>Contato</th>
-                  <th>Categoria</th>
-                  <th className="text-center!">Assento</th>
-                  <th className="text-right!">Contratado</th>
-                  <th className="text-right!">Pago</th>
-                  <th className="text-right!">Saldo</th>
-                  <th className="pl-4!">Reserva</th>
-                  <th className="pr-0!">Financeiro</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filteredSummaries.map((s) => (
-                  <tr
-                    key={s.participant.id}
-                    onClick={() => {
-                      setSelectedSummaryId(s.participant.id);
-                      setEditSeatValue(s.participant.seatNumber);
-                      setEditSeatOpen(false);
-                      const firstRefundable = s.refundablePayments.find(
-                        (p) => p.availableToRefundCents > 0
-                      );
-                      const paymentBlocked =
-                        s.reservation.status === 'cancelada' ||
-                        s.reservation.status === 'lista_espera';
-                      if (paymentBlocked && firstRefundable) {
-                        setPayType('estorno');
-                        setPayAmountCents(firstRefundable.availableToRefundCents);
-                      } else {
-                        setPayType('pagamento');
-                        setPayAmountCents(s.remainingBalanceCents);
-                      }
-                      setReversedTxId(firstRefundable?.transactionId || '');
-                      setPayError('');
-                    }}
-                    className="cursor-pointer"
-                  >
-                    <td>
-                      <p className="font-medium text-white">
-                        {s.participant.fullName}
-                      </p>
-                      <small>
-                        {s.participant.relationship}
-                        {s.responsibleClient &&
-                          s.responsibleClient.fullName !== s.participant.fullName &&
-                          ` · Resp.: ${s.responsibleClient.fullName}`}
-                      </small>
-                    </td>
-                    <td className="text-xs text-slate-300">
-                      {s.participant.phone || s.responsibleClient?.whatsapp || '—'}
-                    </td>
-                    <td className="text-xs text-slate-300 capitalize">
-                      {s.participant.category}
-                      {!s.participant.isPaying && ' (Não pagante)'}
-                    </td>
-                    <td className="text-center font-mono text-xs font-semibold tabular-nums text-sky-300">
-                      {s.participant.occupiesSeat
-                        ? s.participant.seatNumber
-                          ? `#${s.participant.seatNumber}`
-                          : 'S/ assento'
-                        : 'Colo'}
-                    </td>
-                    <td className="text-right font-mono text-xs tabular-nums text-slate-300">
-                      {formatBRL(s.contractedCents)}
-                    </td>
-                    <td className="text-right font-mono text-xs tabular-nums text-emerald-400">
-                      {formatBRL(s.netReceivedCents)}
-                    </td>
-                    <td className="text-right font-mono text-xs tabular-nums font-semibold text-amber-300">
-                      {formatBRL(s.remainingBalanceCents)}
-                    </td>
-                    <td className="pl-4!">
-                      <ReservationStatusLabel status={s.reservation.status} />
-                    </td>
-                    <td className="pr-0!">
-                      <PaymentStatusLabel status={s.paymentStatus} />
-                    </td>
+          <>
+            <div className="overflow-x-auto">
+              <table className="occupancy-table mt-0!">
+                <thead>
+                  <tr>
+                    <th>Participante</th>
+                    <th>Contato</th>
+                    <th>Categoria</th>
+                    <th className="text-center!">Assento</th>
+                    <th className="text-right!">Contratado</th>
+                    <th className="text-right!">Pago</th>
+                    <th className="text-right!">Saldo</th>
+                    <th className="pl-4!">Reserva</th>
+                    <th className="pr-0!">Financeiro</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody>
+                  {filteredSummaries.map((s) => (
+                    <tr
+                      key={s.participant.id}
+                      onClick={() => {
+                        setSelectedSummaryId(s.participant.id);
+                        setEditSeatValue(s.participant.seatNumber);
+                        setEditSeatOpen(false);
+                        const firstRefundable = s.refundablePayments.find(
+                          (p) => p.availableToRefundCents > 0
+                        );
+                        const paymentBlocked =
+                          s.reservation.status === 'cancelada' ||
+                          s.reservation.status === 'lista_espera';
+                        if (paymentBlocked && firstRefundable) {
+                          setPayType('estorno');
+                          setPayAmountCents(firstRefundable.availableToRefundCents);
+                        } else {
+                          setPayType('pagamento');
+                          setPayAmountCents(s.remainingBalanceCents);
+                        }
+                        setReversedTxId(firstRefundable?.transactionId || '');
+                        setPayError('');
+                      }}
+                      className="cursor-pointer"
+                    >
+                      <td>
+                        <p className="font-medium text-white">
+                          {s.participant.fullName}
+                        </p>
+                        <small>
+                          {s.participant.relationship}
+                          {s.responsibleClient &&
+                            s.responsibleClient.fullName !== s.participant.fullName &&
+                            ` · Resp.: ${s.responsibleClient.fullName}`}
+                        </small>
+                      </td>
+                      <td className="text-xs text-slate-300">
+                        {s.participant.phone || s.responsibleClient?.whatsapp || '—'}
+                      </td>
+                      <td className="text-xs text-slate-300 capitalize">
+                        {s.participant.category}
+                        {!s.participant.isPaying && ' (Não pagante)'}
+                      </td>
+                      <td className="text-center font-mono text-xs font-semibold tabular-nums text-sky-300">
+                        {s.participant.occupiesSeat
+                          ? s.participant.seatNumber
+                            ? `#${s.participant.seatNumber}`
+                            : 'S/ assento'
+                          : 'Colo'}
+                      </td>
+                      <td className="text-right font-mono text-xs tabular-nums text-slate-300">
+                        {formatBRL(s.contractedCents)}
+                      </td>
+                      <td className="text-right font-mono text-xs tabular-nums text-emerald-400">
+                        {formatBRL(s.netReceivedCents)}
+                      </td>
+                      <td className="text-right font-mono text-xs tabular-nums font-semibold text-amber-300">
+                        {formatBRL(s.remainingBalanceCents)}
+                      </td>
+                      <td className="pl-4!">
+                        <ReservationStatusLabel status={s.reservation.status} />
+                      </td>
+                      <td className="pr-0!">
+                        <PaymentStatusLabel status={s.paymentStatus} />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="occupancy-mobile-list">
+              {filteredSummaries.map((s) => (
+                <button
+                  key={s.participant.id}
+                  type="button"
+                  onClick={() => {
+                    setSelectedSummaryId(s.participant.id);
+                    setEditSeatValue(s.participant.seatNumber);
+                    setEditSeatOpen(false);
+                    const firstRefundable = s.refundablePayments.find(
+                      (p) => p.availableToRefundCents > 0
+                    );
+                    const paymentBlocked =
+                      s.reservation.status === 'cancelada' ||
+                      s.reservation.status === 'lista_espera';
+                    if (paymentBlocked && firstRefundable) {
+                      setPayType('estorno');
+                      setPayAmountCents(firstRefundable.availableToRefundCents);
+                    } else {
+                      setPayType('pagamento');
+                      setPayAmountCents(s.remainingBalanceCents);
+                    }
+                    setReversedTxId(firstRefundable?.transactionId || '');
+                    setPayError('');
+                  }}
+                  className="occupancy-mobile-card"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <span className="font-semibold text-sm text-white block truncate">
+                        {s.participant.fullName}
+                      </span>
+                      <span className="text-[11px] text-slate-400 block capitalize truncate">
+                        {s.participant.relationship} · {s.participant.category} ·{' '}
+                        {s.participant.occupiesSeat
+                          ? s.participant.seatNumber
+                            ? `Poltrona #${s.participant.seatNumber}`
+                            : 'S/ assento'
+                          : 'Colo'}
+                      </span>
+                    </div>
+                    <ReservationStatusLabel status={s.reservation.status} />
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <PaymentStatusLabel status={s.paymentStatus} />
+                    <span className="font-mono text-slate-300 text-[11px]">
+                      {s.participant.phone || s.responsibleClient?.whatsapp || ''}
+                    </span>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono pt-1.5 border-t border-white/10 tabular-nums">
+                    <span className="text-slate-300">
+                      Contr. {formatBRL(s.contractedCents)}
+                    </span>
+                    <span className="text-emerald-400">
+                      Pago {formatBRL(s.netReceivedCents)}
+                    </span>
+                    <span className="text-amber-300 font-semibold">
+                      Saldo {formatBRL(s.remainingBalanceCents)}
+                    </span>
+                  </div>
+                </button>
+              ))}
+            </div>
+          </>
         )}
       </section>
 
@@ -1051,7 +1119,7 @@ export const ExcursionPassengersPanel: React.FC<ExcursionPassengersPanelProps> =
           role="dialog"
           aria-modal="true"
         >
-          <div className="bg-[#090f20]/95 backdrop-blur-2xl border-l border-white/15 text-slate-100 w-full max-w-xl h-full overflow-y-auto p-6 shadow-2xl space-y-6">
+          <div className="bg-[#090f20]/95 backdrop-blur-2xl border-l border-white/15 text-slate-100 w-full max-w-xl h-full overflow-y-auto p-4 sm:p-6 shadow-2xl space-y-6">
             <div className="flex items-start justify-between border-b border-white/10 pb-4">
               <div>
                 <h3 className="font-display text-lg font-semibold text-white">
@@ -1153,7 +1221,7 @@ export const ExcursionPassengersPanel: React.FC<ExcursionPassengersPanelProps> =
             </div>
 
             {/* Resumo Financeiro Individual */}
-            <div className="grid grid-cols-3 gap-3 text-xs">
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs">
               <div className="p-3 bg-white/[0.04] border border-white/10 rounded-xl">
                 <span className="text-slate-400 block mb-1">Contratado</span>
                 <span className="font-mono text-sm font-bold text-white tabular-nums">
@@ -1166,7 +1234,7 @@ export const ExcursionPassengersPanel: React.FC<ExcursionPassengersPanelProps> =
                   {formatBRL(selectedSummary.netReceivedCents)}
                 </span>
               </div>
-              <div className="p-3 bg-white/[0.04] border border-white/10 rounded-xl">
+              <div className="col-span-2 sm:col-span-1 p-3 bg-white/[0.04] border border-white/10 rounded-xl">
                 <span className="text-slate-400 block mb-1">
                   {selectedSummary.pendingRefundCents > 0
                     ? 'A devolver'

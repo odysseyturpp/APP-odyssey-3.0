@@ -2,8 +2,10 @@ import React, { useMemo, useState } from 'react';
 import {
   Archive,
   Baby,
+  Download,
   Edit2,
   History,
+  MessageCircle,
   Phone,
   Plus,
   RotateCcw,
@@ -26,6 +28,12 @@ import { defaultExcursionManagementService } from '../../services/excursionManag
 import { formatBRL } from '../../domain/money';
 import { formatDateBR, todayISO } from '../../domain/dates';
 import { formatCPF, normalizeCPF } from '../../domain/rules';
+import {
+  buildDirectPassengersCsv,
+  buildWhatsAppUrl,
+  downloadCsvFile,
+  slugifyFilename,
+} from '../../domain/csvExport';
 import {
   ConfirmDialog,
   DirectBlockStatusLabel,
@@ -441,14 +449,38 @@ export const DirectPassengersPanel: React.FC<DirectPassengersPanelProps> = ({
               Controle quem comprou diretamente com a Odyssey e teve a poltrona bloqueada manualmente na Caravanas.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={openNewPassengerModal}
-            className="odyssey-btn-primary h-9 px-4 text-xs shrink-0"
-          >
-            <Plus className="w-4 h-4" />
-            Adicionar passageiro direto
-          </button>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {filteredSummaries.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  const csv = buildDirectPassengersCsv(excursion.name, filteredSummaries);
+                  downloadCsvFile(
+                    `passageiros-${slugifyFilename(excursion.name)}.csv`,
+                    csv
+                  );
+                  showToast(
+                    'success',
+                    'Lista exportada (.csv)',
+                    `${filteredSummaries.length} passageiro(s) exportado(s) para Excel.`
+                  );
+                }}
+                className="odyssey-btn-outline h-9 px-3.5 text-xs shrink-0"
+                title="Baixar lista de embarque e saldos em CSV para Excel"
+              >
+                <Download className="w-3.5 h-3.5 text-sky-400" />
+                Exportar lista (CSV)
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={openNewPassengerModal}
+              className="odyssey-btn-primary h-9 px-4 text-xs shrink-0"
+            >
+              <Plus className="w-4 h-4" />
+              Adicionar passageiro direto
+            </button>
+          </div>
         </div>
 
         <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3 pt-3 border-t border-white/10">
@@ -532,12 +564,29 @@ export const DirectPassengersPanel: React.FC<DirectPassengersPanelProps> = ({
                       <tr key={p.id}>
                         <td>
                           {p.fullName}
-                          {p.whatsapp && (
-                            <small className="inline-flex items-center gap-1 font-mono">
-                              <Phone className="w-3 h-3 text-sky-400" />
-                              {p.whatsapp}
-                            </small>
-                          )}
+                          {p.whatsapp && (() => {
+                            const waHref = buildWhatsAppUrl(
+                              p.whatsapp,
+                              `Olá ${p.fullName}, tudo bem? Sobre sua viagem (${excursion.name}):`
+                            );
+                            return waHref ? (
+                              <a
+                                href={waHref}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 font-mono text-emerald-300 hover:text-emerald-200 hover:underline mt-0.5"
+                                title="Abrir conversa no WhatsApp"
+                              >
+                                <MessageCircle className="w-3 h-3 shrink-0" />
+                                {p.whatsapp}
+                              </a>
+                            ) : (
+                              <small className="inline-flex items-center gap-1 font-mono">
+                                <Phone className="w-3 h-3 text-sky-400" />
+                                {p.whatsapp}
+                              </small>
+                            );
+                          })()}
                         </td>
                         <td className="font-mono font-semibold text-sky-300 tabular-nums">
                           #{p.seatNumber || '—'}
@@ -652,24 +701,41 @@ export const DirectPassengersPanel: React.FC<DirectPassengersPanelProps> = ({
                 return (
                   <div key={p.id} className="occupancy-mobile-card">
                     <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <span className="font-semibold text-sm text-white block">
+                      <div className="min-w-0">
+                        <span className="font-semibold text-sm text-white block truncate">
                           {p.fullName}
                         </span>
                         <span className="text-xs text-sky-300 font-mono">
                           Poltrona #{p.seatNumber || '—'}
                           {p.hasLapChild ? ` · Colo: ${p.lapChildName}` : ''}
                         </span>
+                        {p.whatsapp && (() => {
+                          const waHref = buildWhatsAppUrl(
+                            p.whatsapp,
+                            `Olá ${p.fullName}, tudo bem? Sobre sua viagem (${excursion.name}):`
+                          );
+                          return waHref ? (
+                            <a
+                              href={waHref}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 text-[11px] font-mono text-emerald-300 hover:underline mt-0.5 block"
+                            >
+                              <MessageCircle className="w-3 h-3 inline mr-1" />
+                              {p.whatsapp}
+                            </a>
+                          ) : null;
+                        })()}
                       </div>
                       <DirectBlockStatusLabel status={p.blockStatus} />
                     </div>
-                    <div className="flex items-center justify-between gap-2 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                       <DirectPaymentStatusLabel status={s.paymentStatus} />
                       <span className="text-[11px] text-slate-400">
                         Cobrado − Pago
                       </span>
                     </div>
-                    <div className="grid grid-cols-3 gap-2 p-2.5 rounded-lg bg-white/[0.03] border border-white/10 text-xs">
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 p-2.5 rounded-lg bg-white/[0.03] border border-white/10 text-xs">
                       <div>
                         <span className="text-[10.5px] text-slate-400 block">
                           Valor cobrado
@@ -686,7 +752,7 @@ export const DirectPassengersPanel: React.FC<DirectPassengersPanelProps> = ({
                           {formatBRL(s.netReceivedCents)}
                         </span>
                       </div>
-                      <div>
+                      <div className="col-span-2 sm:col-span-1">
                         <span className="text-[10.5px] text-slate-400 block">
                           {s.pendingRefundCents > 0 ? 'A estornar' : 'Saldo pendente'}
                         </span>
@@ -797,7 +863,7 @@ export const DirectPassengersPanel: React.FC<DirectPassengersPanelProps> = ({
                       {s.passenger.deletionReason ? ` · ${s.passenger.deletionReason}` : ''}
                     </span>
                   </div>
-                  <div className="font-mono tabular-nums text-[11px] text-slate-300 shrink-0 text-right">
+                  <div className="font-mono tabular-nums text-[11px] text-slate-300 shrink-0 text-left sm:text-right">
                     {s.payments.length} lançamento(s) · Líquido histórico: {formatBRL(s.netReceivedCents)}
                   </div>
                 </div>

@@ -715,6 +715,68 @@ export class ExcursionService {
     return { excursion: updated };
   }
 
+  async duplicateExcursion(
+    excursionId: string
+  ): Promise<{ excursion?: Excursion; error?: string }> {
+    const existing = await this.repos.excursions.getById(excursionId);
+    if (!existing) {
+      return { error: 'Excursão não encontrada.' };
+    }
+
+    const existingCosts = await this.repos.costs.getByExcursionId(excursionId);
+    const now = new Date().toISOString();
+    const newId = generateId('exc');
+
+    const cloned: Excursion = {
+      ...structuredClone(existing),
+      id: newId,
+      name: `${existing.name} (Cópia)`,
+      status: 'planejamento',
+      caravanasRegistered: false,
+      caravanasUrl: '',
+      cancellationReason: undefined,
+      cancelledAt: undefined,
+      additionalDestinations: existing.additionalDestinations.map((stop) => ({
+        ...stop,
+        id: generateId('stop'),
+      })),
+      boardingPoints: existing.boardingPoints.map((bp) => ({
+        ...bp,
+        id: generateId('bp'),
+      })),
+      transport: {
+        ...existing.transport,
+        blockedSeats: [],
+      },
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    const clonedCosts: CostItem[] = existingCosts.map((c) => ({
+      ...structuredClone(c),
+      id: generateId('cost'),
+      excursionId: newId,
+      status: 'previsto',
+      createdAt: now,
+      updatedAt: now,
+    }));
+
+    const persistClone = async (repos: RepositoryContainer) => {
+      await repos.excursions.save(cloned);
+      for (const cost of clonedCosts) {
+        await repos.costs.save(cost);
+      }
+    };
+
+    if (this.repos.runAtomic) {
+      await this.repos.runAtomic(persistClone);
+    } else {
+      await persistClone(this.repos);
+    }
+
+    return { excursion: cloned };
+  }
+
   async deleteExcursion(
     excursionId: string,
     options?: { force?: boolean }

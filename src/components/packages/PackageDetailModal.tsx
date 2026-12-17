@@ -67,7 +67,7 @@ export const PackageDetailModal: React.FC<PackageDetailModalProps> = ({
       >
         {/* Banner Superior */}
         <div
-          className={`relative h-44 sm:h-48 shrink-0 bg-gradient-to-br ${catMeta.gradientClass} overflow-hidden`}
+          className={`relative min-h-[12rem] sm:min-h-[13rem] flex flex-col justify-end p-4 sm:p-5 pt-14 shrink-0 bg-gradient-to-br ${catMeta.gradientClass} overflow-hidden`}
         >
           {coverUrl ? (
             <img
@@ -92,18 +92,18 @@ export const PackageDetailModal: React.FC<PackageDetailModalProps> = ({
               />
             </svg>
           )}
-          <div className="absolute inset-0 bg-gradient-to-t from-slate-950 via-slate-950/55 to-slate-950/20" />
+          <div className="absolute inset-0 bg-gradient-to-t from-slate-950 via-slate-950/60 to-slate-950/20" />
 
           <button
             type="button"
             onClick={onClose}
-            className="absolute top-3.5 right-3.5 w-9 h-9 inline-flex items-center justify-center rounded-xl bg-slate-950/60 text-white hover:bg-slate-950/85 border border-white/15"
+            className="absolute top-3.5 right-3.5 z-10 w-10 h-10 sm:w-9 sm:h-9 inline-flex items-center justify-center rounded-xl bg-slate-950/65 text-white hover:bg-slate-950/85 border border-white/15"
             aria-label="Fechar detalhes"
           >
             <X className="w-4 h-4" />
           </button>
 
-          <div className="absolute bottom-4 left-5 right-5 flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+          <div className="relative z-10 flex flex-col sm:flex-row sm:items-end justify-between gap-3">
             <div className="space-y-1 min-w-0">
               <div className="flex flex-wrap items-center gap-2 text-[11px]">
                 <span className="font-mono font-semibold text-sky-200 bg-sky-500/20 border border-sky-400/30 px-2 py-0.5 rounded-md">
@@ -116,11 +116,11 @@ export const PackageDetailModal: React.FC<PackageDetailModalProps> = ({
                   {statusMeta.label}
                 </span>
               </div>
-              <h2 className="font-display text-xl sm:text-2xl font-bold text-white truncate">
+              <h2 className="font-display text-xl sm:text-2xl font-bold text-white leading-tight break-words">
                 {pkg.title}
               </h2>
               {pkg.subtitle && (
-                <p className="text-xs text-slate-200 truncate">{pkg.subtitle}</p>
+                <p className="text-xs text-slate-200 line-clamp-2">{pkg.subtitle}</p>
               )}
             </div>
 
@@ -136,7 +136,7 @@ export const PackageDetailModal: React.FC<PackageDetailModalProps> = ({
           </div>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-5 space-y-5 text-xs">
+        <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-5 text-xs">
           {/* Metadados + Resumo Financeiro */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3">
@@ -206,43 +206,73 @@ export const PackageDetailModal: React.FC<PackageDetailModalProps> = ({
             {pkg.components.length === 0 ? (
               <p className="text-slate-400 py-2">Nenhum componente detalhado neste pacote.</p>
             ) : (
-              <div className="overflow-x-auto">
-                <table className="occupancy-table">
-                  <thead>
-                    <tr>
-                      <th>Tipo</th>
-                      <th>Serviço</th>
-                      <th>Fornecedor</th>
-                      <th className="text-right">Qtd</th>
-                      <th className="text-right">Unitário</th>
-                      <th className="text-right">Subtotal</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {pkg.components.map((comp) => (
-                      <tr key={comp.id}>
-                        <td className="text-sky-300 font-medium">
-                          {PACKAGE_COMPONENT_MAP[comp.type]?.label || comp.type}
-                        </td>
-                        <td className="text-white">{comp.title}</td>
-                        <td>
-                          <span className="inline-flex items-center gap-1 text-slate-200">
-                            <Building2 className="w-3 h-3 text-slate-400" />
+              <>
+                <div className="overflow-x-auto">
+                  <table className="occupancy-table">
+                    <thead>
+                      <tr>
+                        <th>Tipo</th>
+                        <th>Serviço</th>
+                        <th>Fornecedor</th>
+                        <th className="text-right">Qtd</th>
+                        <th className="text-right">Unitário</th>
+                        <th className="text-right">Subtotal</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {pkg.components.map((comp) => (
+                        <tr key={comp.id}>
+                          <td className="text-sky-300 font-medium">
+                            {PACKAGE_COMPONENT_MAP[comp.type]?.label || comp.type}
+                          </td>
+                          <td className="text-white">{comp.title}</td>
+                          <td>
+                            <span className="inline-flex items-center gap-1 text-slate-200">
+                              <Building2 className="w-3 h-3 text-slate-400" />
+                              {comp.supplierName || 'A definir'}
+                            </span>
+                          </td>
+                          <td className="text-right font-mono tabular-nums">{comp.quantity}</td>
+                          <td className="text-right font-mono tabular-nums">
+                            {formatBRL(comp.unitCostCents)}
+                          </td>
+                          <td className="text-right font-mono font-semibold text-white tabular-nums">
+                            {formatBRL(comp.totalCostCents)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                <div className="occupancy-mobile-list">
+                  {pkg.components.map((comp) => (
+                    <div key={comp.id} className="occupancy-mobile-card space-y-1.5">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <span className="text-[11px] text-sky-300 font-medium block">
+                            {PACKAGE_COMPONENT_MAP[comp.type]?.label || comp.type}
+                          </span>
+                          <strong className="text-xs text-white block truncate">
+                            {comp.title}
+                          </strong>
+                          <span className="text-[11px] text-slate-400 inline-flex items-center gap-1 mt-0.5">
+                            <Building2 className="w-3 h-3 text-slate-400 shrink-0" />
                             {comp.supplierName || 'A definir'}
                           </span>
-                        </td>
-                        <td className="text-right font-mono tabular-nums">{comp.quantity}</td>
-                        <td className="text-right font-mono tabular-nums">
-                          {formatBRL(comp.unitCostCents)}
-                        </td>
-                        <td className="text-right font-mono font-semibold text-white tabular-nums">
+                        </div>
+                        <strong className="font-mono text-xs text-white tabular-nums shrink-0">
                           {formatBRL(comp.totalCostCents)}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                        </strong>
+                      </div>
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-slate-400 pt-1.5 border-t border-white/10 tabular-nums">
+                        <span>Qtd: {comp.quantity}</span>
+                        <span>Unitário: {formatBRL(comp.unitCostCents)}</span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </>
             )}
 
             {(pkg.additionalCostsCents > 0 || pkg.taxesFeesCents > 0) && (
@@ -354,22 +384,22 @@ export const PackageDetailModal: React.FC<PackageDetailModalProps> = ({
           </div>
         </div>
 
-        <div className="px-5 py-3.5 border-t border-white/10 flex flex-wrap items-center justify-between gap-2 shrink-0 bg-slate-950/40">
-          <div className="flex flex-wrap gap-2">
+        <div className="px-4 sm:px-5 py-3.5 border-t border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-2 shrink-0 bg-slate-950/40">
+          <div className="flex flex-wrap gap-2 w-full sm:w-auto">
             <button
               type="button"
               onClick={onEdit}
-              className="odyssey-btn-outline h-9 px-3.5 text-xs"
+              className="odyssey-btn-outline h-9 px-3.5 text-xs flex-1 sm:flex-none"
             >
-              <Edit3 className="w-3.5 h-3.5 text-sky-400" />
+              <Edit3 className="w-3.5 h-3.5 text-sky-400 shrink-0" />
               Editar pacote
             </button>
             <button
               type="button"
               onClick={onDuplicate}
-              className="odyssey-btn-outline h-9 px-3.5 text-xs"
+              className="odyssey-btn-outline h-9 px-3.5 text-xs flex-1 sm:flex-none"
             >
-              <Copy className="w-3.5 h-3.5 text-slate-300" />
+              <Copy className="w-3.5 h-3.5 text-slate-300 shrink-0" />
               Duplicar
             </button>
           </div>
@@ -378,14 +408,14 @@ export const PackageDetailModal: React.FC<PackageDetailModalProps> = ({
             type="button"
             disabled={!canSell}
             onClick={onSell}
-            className="odyssey-btn-primary h-9 px-4 text-xs disabled:opacity-45"
+            className="odyssey-btn-primary w-full sm:w-auto h-10 sm:h-9 px-4 text-xs disabled:opacity-45"
             title={
               canSell
                 ? 'Converter este pacote em uma venda real na Agência'
                 : 'Pacote encerrado ou arquivado'
             }
           >
-            <ArrowRightCircle className="w-4 h-4" />
+            <ArrowRightCircle className="w-4 h-4 shrink-0" />
             Vender / Gerar venda na Agência
           </button>
         </div>

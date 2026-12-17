@@ -219,7 +219,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
               variant === 'danger'
                 ? 'odyssey-btn-danger w-full sm:w-auto min-h-10 sm:min-h-9 px-4 text-xs'
                 : variant === 'warning'
-                  ? 'inline-flex items-center justify-center w-full sm:w-auto rounded-[0.55rem] bg-amber-600 hover:bg-amber-500 border border-amber-400/30 text-white font-medium min-h-10 sm:min-h-9 px-4 text-xs transition-colors whitespace-nowrap'
+                  ? 'inline-flex items-center justify-center w-full sm:w-auto rounded-[0.55rem] bg-amber-600 hover:bg-amber-500 border border-amber-400/30 text-white font-medium min-h-10 sm:min-h-9 px-4 py-2 text-xs text-center transition-colors'
                   : 'odyssey-btn-primary w-full sm:w-auto min-h-10 sm:min-h-9 px-4 text-xs'
             }
           >

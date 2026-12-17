@@ -407,7 +407,7 @@ export const SupplierExpensesPanel: React.FC<SupplierExpensesPanelProps> = ({
 
         <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3 pt-3 border-t border-white/10">
           <div className="flex flex-wrap items-center gap-3">
-            <div className="relative min-w-[220px] flex-1">
+            <div className="relative w-full sm:w-auto min-w-0 sm:min-w-[220px] flex-1">
               <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="search"
@@ -705,13 +705,13 @@ export const SupplierExpensesPanel: React.FC<SupplierExpensesPanelProps> = ({
                 </div>
 
                 {addingCategory ? (
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <input
                       type="text"
                       value={newCategoryName}
                       onChange={(e) => setNewCategoryName(e.target.value)}
                       placeholder="Nome da nova categoria..."
-                      className="odyssey-input flex-1"
+                      className="odyssey-input flex-1 min-w-0"
                     />
                     <button
                       type="button"

@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Briefcase,
+  Building2,
   Bus,
   CalendarDays,
   ChevronRight,
@@ -16,19 +17,30 @@ import {
   Settings,
   Tag,
   Upload,
+  Users,
   Wallet,
   X,
 } from 'lucide-react';
-import { AppRoute } from '../../types/domain';
+import {
+  AgencyOperationFinancialSummary,
+  AppRoute,
+  Client,
+} from '../../types/domain';
 import {
   defaultExcursionService,
   ExcursionOverviewItem,
 } from '../../services/excursionService';
 import { defaultPackageService, TravelPackageOverview } from '../../services/packageService';
-import { defaultSupplierService } from '../../services/supplierService';
+import { defaultAgencyService } from '../../services/agencyService';
+import { defaultClientService } from '../../services/clientService';
+import {
+  defaultSupplierService,
+  SupplierSummaryRow,
+} from '../../services/supplierService';
 import { defaultExcursionManagementService } from '../../services/excursionManagementService';
 import { defaultStorageService } from '../../services/storageService';
 import { formatDateBR } from '../../domain/dates';
+import { formatBRL } from '../../domain/money';
 import { ExcursionStatusLabel, useToast } from '../ui/Feedback';
 
 export interface BreadcrumbItem {
@@ -47,6 +59,9 @@ interface AppShellProps {
   refreshToken?: number;
   onSearchSelectExcursion?: (excursionId: string) => void;
   onSearchSelectPackage?: (packageId: string) => void;
+  onSearchSelectAgencyOperation?: (operationId: string) => void;
+  onSearchSelectAgencyClient?: (clientQuery: string) => void;
+  onSearchSelectAgencySupplier?: (supplierId: string) => void;
   onDataChanged?: () => void;
   onNavigate: (route: AppRoute) => void;
   children: React.ReactNode;
@@ -103,6 +118,9 @@ export const AppShell: React.FC<AppShellProps> = ({
   refreshToken = 0,
   onSearchSelectExcursion,
   onSearchSelectPackage,
+  onSearchSelectAgencyOperation,
+  onSearchSelectAgencyClient,
+  onSearchSelectAgencySupplier,
   onDataChanged,
   onNavigate,
   children,
@@ -118,6 +136,11 @@ export const AppShell: React.FC<AppShellProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [searchItems, setSearchItems] = useState<ExcursionOverviewItem[]>([]);
   const [searchPackages, setSearchPackages] = useState<TravelPackageOverview[]>([]);
+  const [searchOperations, setSearchOperations] = useState<
+    AgencyOperationFinancialSummary[]
+  >([]);
+  const [searchClients, setSearchClients] = useState<Client[]>([]);
+  const [searchSuppliers, setSearchSuppliers] = useState<SupplierSummaryRow[]>([]);
   const [searchLoading, setSearchLoading] = useState(false);
 
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -168,17 +191,26 @@ export const AppShell: React.FC<AppShellProps> = ({
     Promise.all([
       defaultExcursionService.listOverviews(),
       defaultPackageService.listPackages({ includeArchived: false }),
+      defaultAgencyService.listOperationSummaries(),
+      defaultClientService.listAll(),
+      defaultSupplierService.listSupplierSummaries(),
     ])
-      .then(([excs, pkgs]) => {
+      .then(([excs, pkgs, ops, clis, sups]) => {
         if (active) {
           setSearchItems(excs);
           setSearchPackages(pkgs);
+          setSearchOperations(ops);
+          setSearchClients(clis);
+          setSearchSuppliers(sups);
         }
       })
       .catch(() => {
         if (active) {
           setSearchItems([]);
           setSearchPackages([]);
+          setSearchOperations([]);
+          setSearchClients([]);
+          setSearchSuppliers([]);
         }
       })
       .finally(() => {
@@ -294,7 +326,7 @@ export const AppShell: React.FC<AppShellProps> = ({
 
   const filteredPackages = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    if (!q) return searchPackages.slice(0, 4);
+    if (!q) return searchPackages.slice(0, 3);
     return searchPackages
       .filter((item) => {
         const pkg = item.pkg;
@@ -304,8 +336,47 @@ export const AppShell: React.FC<AppShellProps> = ({
           pkg.code.toLowerCase().includes(q)
         );
       })
-      .slice(0, 6);
+      .slice(0, 5);
   }, [searchPackages, searchQuery]);
+
+  const filteredOperations = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return searchOperations.slice(0, 3);
+    return searchOperations
+      .filter(({ operation }) => {
+        const hay = `${operation.code} ${operation.clientName} ${operation.destination} ${operation.supplierName} ${operation.booking.locator || ''} ${operation.booking.confirmationCode || ''}`.toLowerCase();
+        return hay.includes(q);
+      })
+      .slice(0, 5);
+  }, [searchOperations, searchQuery]);
+
+  const filteredClients = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return searchClients.slice(0, 3);
+    const digits = q.replace(/\D/g, '');
+    return searchClients
+      .filter((cli) => {
+        const hay = `${cli.fullName} ${cli.email} ${cli.city}`.toLowerCase();
+        if (hay.includes(q)) return true;
+        if (digits.length >= 3) {
+          const phoneDigits = `${cli.cpf} ${cli.phone} ${cli.whatsapp}`.replace(/\D/g, '');
+          if (phoneDigits.includes(digits)) return true;
+        }
+        return false;
+      })
+      .slice(0, 5);
+  }, [searchClients, searchQuery]);
+
+  const filteredSuppliers = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return searchSuppliers.slice(0, 3);
+    return searchSuppliers
+      .filter(({ supplier }) => {
+        const hay = `${supplier.tradeName} ${supplier.legalName} ${supplier.representativeName} ${supplier.categories.join(' ')}`.toLowerCase();
+        return hay.includes(q);
+      })
+      .slice(0, 5);
+  }, [searchSuppliers, searchQuery]);
 
   const handleNavClick = (route: AppRoute) => {
     onNavigate(route);
@@ -519,7 +590,7 @@ export const AppShell: React.FC<AppShellProps> = ({
               aria-label="Busca rápida"
             >
               <Search className="w-3.5 h-3.5 shrink-0" />
-              <span>Buscar excursões e pacotes...</span>
+              <span>Buscar clientes, vendas, excursões...</span>
               <kbd>Ctrl K</kbd>
             </button>
 
@@ -593,10 +664,10 @@ export const AppShell: React.FC<AppShellProps> = ({
             <div className="flex items-center justify-between gap-3 shrink-0">
               <div>
                 <h2 className="font-display text-sm font-semibold text-white">
-                  Busca rápida
+                  Busca rápida global
                 </h2>
                 <p className="text-xs text-slate-400 mt-0.5">
-                  Pesquise excursões e pacotes cadastrados por nome, código ou destino.
+                  Localize excursões, vendas da Agência, clientes, pacotes ou fornecedores em um só lugar.
                 </p>
               </div>
               <button
@@ -616,7 +687,7 @@ export const AppShell: React.FC<AppShellProps> = ({
                 autoFocus
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Digite o nome, código ou destino..."
+                placeholder="Digite nome, CPF, código (VND/PCT), localizador ou destino..."
                 className="search-input pl-10"
               />
             </div>
@@ -625,9 +696,13 @@ export const AppShell: React.FC<AppShellProps> = ({
               <div className="py-8 text-center text-xs text-slate-400">
                 Carregando registros...
               </div>
-            ) : filteredExcursions.length === 0 && filteredPackages.length === 0 ? (
+            ) : filteredExcursions.length === 0 &&
+              filteredPackages.length === 0 &&
+              filteredOperations.length === 0 &&
+              filteredClients.length === 0 &&
+              filteredSuppliers.length === 0 ? (
               <div className="py-8 text-center text-xs text-slate-400">
-                Nenhuma excursão ou pacote encontrado para "{searchQuery}".
+                Nenhum registro encontrado para "{searchQuery}".
               </div>
             ) : (
               <div className="search-results space-y-3">
@@ -702,6 +777,114 @@ export const AppShell: React.FC<AppShellProps> = ({
                           </strong>
                           <small>
                             {item.pkg.destination} • {item.pkg.durationDays}d/{item.pkg.nightsCount}n
+                          </small>
+                        </span>
+                        <ChevronRight className="w-4 h-4 text-slate-500 shrink-0" />
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {filteredOperations.length > 0 && (
+                  <div className="space-y-1">
+                    <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 px-1">
+                      Vendas e Operações da Agência
+                    </p>
+                    {filteredOperations.map((item) => (
+                      <button
+                        key={item.operation.id}
+                        type="button"
+                        onClick={() => {
+                          setSearchOpen(false);
+                          setSearchQuery('');
+                          if (onSearchSelectAgencyOperation) {
+                            onSearchSelectAgencyOperation(item.operation.id);
+                          } else {
+                            onNavigate('agencia');
+                          }
+                        }}
+                      >
+                        <Plane className="w-4 h-4 text-sky-400 shrink-0" />
+                        <span>
+                          <strong className="font-medium text-white block truncate">
+                            {item.operation.code} · {item.operation.clientName}
+                          </strong>
+                          <small>
+                            {item.operation.destination || 'Destino não informado'} •{' '}
+                            {formatBRL(item.effectiveSaleValueCents)}
+                            {item.operation.booking.locator
+                              ? ` • Loc. ${item.operation.booking.locator}`
+                              : ''}
+                          </small>
+                        </span>
+                        <ChevronRight className="w-4 h-4 text-slate-500 shrink-0" />
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {filteredClients.length > 0 && (
+                  <div className="space-y-1">
+                    <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 px-1">
+                      Clientes (CRM)
+                    </p>
+                    {filteredClients.map((cli) => (
+                      <button
+                        key={cli.id}
+                        type="button"
+                        onClick={() => {
+                          setSearchOpen(false);
+                          setSearchQuery('');
+                          if (onSearchSelectAgencyClient) {
+                            onSearchSelectAgencyClient(cli.fullName);
+                          } else {
+                            onNavigate('agencia');
+                          }
+                        }}
+                      >
+                        <Users className="w-4 h-4 text-indigo-400 shrink-0" />
+                        <span>
+                          <strong className="font-medium text-white block truncate">
+                            {cli.fullName}
+                          </strong>
+                          <small>
+                            {cli.whatsapp || cli.phone || 'Sem telefone'}
+                            {cli.city ? ` • ${cli.city}/${cli.state}` : ''}
+                          </small>
+                        </span>
+                        <ChevronRight className="w-4 h-4 text-slate-500 shrink-0" />
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {filteredSuppliers.length > 0 && (
+                  <div className="space-y-1">
+                    <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 px-1">
+                      Fornecedores
+                    </p>
+                    {filteredSuppliers.map(({ supplier }) => (
+                      <button
+                        key={supplier.id}
+                        type="button"
+                        onClick={() => {
+                          setSearchOpen(false);
+                          setSearchQuery('');
+                          if (onSearchSelectAgencySupplier) {
+                            onSearchSelectAgencySupplier(supplier.id);
+                          } else {
+                            onNavigate('agencia');
+                          }
+                        }}
+                      >
+                        <Building2 className="w-4 h-4 text-amber-400 shrink-0" />
+                        <span>
+                          <strong className="font-medium text-white block truncate">
+                            {supplier.tradeName}
+                          </strong>
+                          <small>
+                            {supplier.categories.join(', ') || 'Fornecedor'}
+                            {supplier.whatsapp ? ` • ${supplier.whatsapp}` : ''}
                           </small>
                         </span>
                         <ChevronRight className="w-4 h-4 text-slate-500 shrink-0" />

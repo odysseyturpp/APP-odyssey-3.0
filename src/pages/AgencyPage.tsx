@@ -103,7 +103,11 @@ interface AgencyPageProps {
   refreshToken: number;
   createSignal?: number;
   initialOperationId?: string | null;
+  initialView?: AgencyInternalView | null;
+  initialClientSearch?: string | null;
+  initialSupplierId?: string | null;
   onClearInitialOperation?: () => void;
+  onClearInitialNavigation?: () => void;
   onDataChanged: () => void;
 }
 
@@ -128,7 +132,11 @@ export const AgencyPage: React.FC<AgencyPageProps> = ({
   refreshToken,
   createSignal = 0,
   initialOperationId,
+  initialView,
+  initialClientSearch,
+  initialSupplierId,
   onClearInitialOperation,
+  onClearInitialNavigation,
   onDataChanged,
 }) => {
   const { showToast } = useToast();
@@ -280,6 +288,20 @@ export const AgencyPage: React.FC<AgencyPageProps> = ({
       onClearInitialOperation?.();
     }
   }, [initialOperationId, onClearInitialOperation]);
+
+  useEffect(() => {
+    if (!initialView && !initialClientSearch && !initialSupplierId) return;
+    if (initialView) setActiveView(initialView);
+    if (initialClientSearch !== null && initialClientSearch !== undefined) {
+      setActiveView('clients');
+      setClientSearch(initialClientSearch);
+    }
+    if (initialSupplierId) {
+      setActiveView('suppliers');
+      setSelectedSupplierId(initialSupplierId);
+    }
+    onClearInitialNavigation?.();
+  }, [initialView, initialClientSearch, initialSupplierId, onClearInitialNavigation]);
 
   useEffect(() => {
     let active = true;
@@ -767,24 +789,24 @@ export const AgencyPage: React.FC<AgencyPageProps> = ({
           </p>
         </div>
 
-        <div className="welcome-actions flex-wrap">
+        <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 w-full xl:w-auto">
           <button
             type="button"
             onClick={() =>
               setInquiryModalState({ open: true, initialStage: 'novo_contato' })
             }
-            className="odyssey-btn-outline h-10 px-3 text-xs shrink-0"
+            className="odyssey-btn-outline h-10 px-3 text-xs w-full sm:w-auto"
           >
-            <MessageSquarePlus className="w-4 h-4 text-sky-400" />
+            <MessageSquarePlus className="w-4 h-4 text-sky-400 shrink-0" />
             Novo atendimento
           </button>
 
           <button
             type="button"
             onClick={() => setClientModalState({ open: true, mode: 'create' })}
-            className="odyssey-btn-outline h-10 px-3 text-xs shrink-0"
+            className="odyssey-btn-outline h-10 px-3 text-xs w-full sm:w-auto"
           >
-            <UserPlus className="w-4 h-4 text-sky-400" />
+            <UserPlus className="w-4 h-4 text-sky-400 shrink-0" />
             Novo cliente
           </button>
 
@@ -793,27 +815,27 @@ export const AgencyPage: React.FC<AgencyPageProps> = ({
             onClick={() =>
               setInquiryModalState({ open: true, initialStage: 'levantamento' })
             }
-            className="odyssey-btn-outline h-10 px-3 text-xs shrink-0"
+            className="odyssey-btn-outline h-10 px-3 text-xs w-full sm:w-auto"
           >
-            <Sparkles className="w-4 h-4 text-amber-300" />
+            <Sparkles className="w-4 h-4 text-amber-300 shrink-0" />
             Nova oportunidade
           </button>
 
           <button
             type="button"
             onClick={() => setQuoteModalState({ open: true })}
-            className="odyssey-btn-outline h-10 px-3 text-xs shrink-0"
+            className="odyssey-btn-outline h-10 px-3 text-xs w-full sm:w-auto"
           >
-            <FileSpreadsheet className="w-4 h-4 text-sky-400" />
+            <FileSpreadsheet className="w-4 h-4 text-sky-400 shrink-0" />
             Nova cotação
           </button>
 
           <button
             type="button"
             onClick={() => setQuickSaleModal({ open: true, editingOp: null })}
-            className="odyssey-btn-primary h-10 px-4 text-xs shrink-0"
+            className="col-span-2 sm:col-span-1 odyssey-btn-primary h-10 px-4 text-xs w-full sm:w-auto"
           >
-            <Plus className="w-4 h-4" />
+            <Plus className="w-4 h-4 shrink-0" />
             Nova venda
           </button>
         </div>
@@ -917,23 +939,23 @@ export const AgencyPage: React.FC<AgencyPageProps> = ({
                 <div className="text-xs text-slate-300">
                   <strong className="text-white">Resumo da operação comercial</strong> — acompanhe clientes, funil, cotações, retornos e resultados financeiros.
                 </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <label className="flex items-center gap-1.5 text-xs text-slate-400">
+                <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center w-full sm:w-auto">
+                  <label className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-1.5 text-xs text-slate-400">
                     <span>De</span>
                     <input
                       type="date"
                       value={overviewStart}
                       onChange={(e) => setOverviewStart(e.target.value)}
-                      className="odyssey-input w-auto font-mono text-xs px-2.5"
+                      className="odyssey-input w-full sm:w-auto font-mono text-xs px-2.5"
                     />
                   </label>
-                  <label className="flex items-center gap-1.5 text-xs text-slate-400">
+                  <label className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-1.5 text-xs text-slate-400">
                     <span>Até</span>
                     <input
                       type="date"
                       value={overviewEnd}
                       onChange={(e) => setOverviewEnd(e.target.value)}
-                      className="odyssey-input w-auto font-mono text-xs px-2.5"
+                      className="odyssey-input w-full sm:w-auto font-mono text-xs px-2.5"
                     />
                   </label>
                   {(overviewStart || overviewEnd) && (
@@ -1142,7 +1164,7 @@ export const AgencyPage: React.FC<AgencyPageProps> = ({
                         return (
                           <div
                             key={inq.id}
-                            className="rounded-xl border border-white/10 bg-white/[0.03] p-3 flex items-center justify-between gap-3"
+                            className="rounded-xl border border-white/10 bg-white/[0.03] p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
                           >
                             <div className="min-w-0 space-y-0.5">
                               <div className="flex items-center gap-2 flex-wrap">
@@ -1228,7 +1250,7 @@ export const AgencyPage: React.FC<AgencyPageProps> = ({
                       {openOpportunities.slice(0, 5).map((inq) => (
                         <div
                           key={inq.id}
-                          className="rounded-xl border border-white/10 bg-white/[0.03] p-3 flex items-center justify-between gap-3"
+                          className="rounded-xl border border-white/10 bg-white/[0.03] p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
                         >
                           <div className="min-w-0 space-y-0.5">
                             <div className="flex items-center gap-2 flex-wrap">
@@ -1287,7 +1309,7 @@ export const AgencyPage: React.FC<AgencyPageProps> = ({
                       {activeQuotes.slice(0, 5).map((qt) => (
                         <div
                           key={qt.id}
-                          className="rounded-xl border border-white/10 bg-white/[0.03] p-3 flex items-center justify-between gap-3"
+                          className="rounded-xl border border-white/10 bg-white/[0.03] p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
                         >
                           <div className="min-w-0 space-y-0.5">
                             <div className="flex items-center gap-2 flex-wrap">
@@ -1351,7 +1373,7 @@ export const AgencyPage: React.FC<AgencyPageProps> = ({
                           key={s.operation.id}
                           type="button"
                           onClick={() => setSelectedOperationId(s.operation.id)}
-                          className="w-full text-left rounded-xl border border-white/10 bg-white/[0.03] hover:bg-white/[0.06] p-3 flex items-center justify-between gap-3 transition-colors"
+                          className="w-full text-left rounded-xl border border-white/10 bg-white/[0.03] hover:bg-white/[0.06] p-3 flex flex-wrap items-center justify-between gap-2.5 transition-colors"
                         >
                           <div className="min-w-0 space-y-0.5">
                             <div className="flex items-center gap-2 flex-wrap">
@@ -1728,8 +1750,8 @@ export const AgencyPage: React.FC<AgencyPageProps> = ({
                     ))}
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2">
-                    <div className="relative flex-1 min-w-[200px]">
+                  <div className="grid grid-cols-1 sm:flex sm:flex-wrap items-center gap-2">
+                    <div className="relative flex-1 min-w-0 sm:min-w-[200px]">
                       <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                       <input
                         type="search"
@@ -1744,7 +1766,7 @@ export const AgencyPage: React.FC<AgencyPageProps> = ({
                       onChange={(e) =>
                         setFunnelStageFilter(e.target.value as 'todos' | AgencyFunnelStage)
                       }
-                      className="odyssey-select w-auto min-w-[165px] text-xs"
+                      className="odyssey-select w-full sm:w-auto sm:min-w-[165px] text-xs"
                     >
                       <option value="todos">Etapa: todas</option>
                       {AGENCY_FUNNEL_STAGES.map((st) => (
@@ -1756,7 +1778,7 @@ export const AgencyPage: React.FC<AgencyPageProps> = ({
                     <select
                       value={funnelAssigneeFilter}
                       onChange={(e) => setFunnelAssigneeFilter(e.target.value)}
-                      className="odyssey-select w-auto min-w-[155px] text-xs"
+                      className="odyssey-select w-full sm:w-auto sm:min-w-[155px] text-xs"
                     >
                       <option value="todos">Responsável: todos</option>
                       {knownAssignees.map((a) => (
@@ -1779,7 +1801,7 @@ export const AgencyPage: React.FC<AgencyPageProps> = ({
                     return (
                       <div
                         key={stageMeta.id}
-                        className="min-w-[275px] max-w-[295px] shrink-0 snap-start rounded-2xl border border-white/10 bg-slate-900/55 p-3 flex flex-col gap-2.5"
+                        className="min-w-[250px] w-[78vw] sm:w-[285px] sm:min-w-[275px] max-w-[295px] shrink-0 snap-start rounded-2xl border border-white/10 bg-slate-900/55 p-3 flex flex-col gap-2.5"
                       >
                         <div className="flex items-center justify-between gap-2 pb-2 border-b border-white/10">
                           <span className="text-xs font-semibold text-white truncate">
@@ -2133,21 +2155,21 @@ export const AgencyPage: React.FC<AgencyPageProps> = ({
                   </button>
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
                   <button
                     type="button"
                     onClick={() => setQuoteModalState({ open: true })}
-                    className="odyssey-btn-outline h-9 px-3 text-xs"
+                    className="odyssey-btn-outline h-9 px-3 text-xs flex-1 sm:flex-none"
                   >
-                    <FileSpreadsheet className="w-3.5 h-3.5 text-sky-400" />
+                    <FileSpreadsheet className="w-3.5 h-3.5 text-sky-400 shrink-0" />
                     Nova cotação
                   </button>
                   <button
                     type="button"
                     onClick={() => setQuickSaleModal({ open: true, editingOp: null })}
-                    className="odyssey-btn-primary h-9 px-3.5 text-xs"
+                    className="odyssey-btn-primary h-9 px-3.5 text-xs flex-1 sm:flex-none"
                   >
-                    <Plus className="w-3.5 h-3.5" />
+                    <Plus className="w-3.5 h-3.5 shrink-0" />
                     Nova venda direta
                   </button>
                 </div>
@@ -2449,6 +2471,51 @@ export const AgencyPage: React.FC<AgencyPageProps> = ({
                         </div>
                       </div>
                     ))}
+
+                    {legacyQuoteOps.map((s) => (
+                      <div key={s.operation.id} className="occupancy-mobile-card">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <span className="font-mono text-[11px] text-sky-300 font-semibold">
+                              {s.operation.code}
+                            </span>
+                            <div className="text-sm font-semibold text-white truncate">
+                              {s.operation.clientName}
+                            </div>
+                            <div className="text-xs text-slate-300 truncate">
+                              {s.operation.description || 'Cotação'}
+                            </div>
+                          </div>
+                          <AgencyOperationStatusLabel status={s.operation.status} />
+                        </div>
+                        <div className="flex justify-between text-xs font-mono pt-2 border-t border-white/10">
+                          <span className="text-white font-semibold">
+                            {formatBRL(s.effectiveSaleValueCents)}
+                          </span>
+                          <span className="text-emerald-400">
+                            Lucro {formatBRL(s.estimatedProfitCents)}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-2 pt-2 border-t border-white/10">
+                          <button
+                            type="button"
+                            onClick={() => setSelectedOperationId(s.operation.id)}
+                            className="odyssey-btn-outline h-9 px-3 text-xs flex-1"
+                          >
+                            Abrir
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setConvertState({ open: true, operation: s.operation })
+                            }
+                            className="odyssey-btn-primary h-9 px-3 text-xs flex-1"
+                          >
+                            Converter em venda
+                          </button>
+                        </div>
+                      </div>
+                    ))}
                   </div>
                 </>
               )}
@@ -2527,7 +2594,7 @@ export const AgencyPage: React.FC<AgencyPageProps> = ({
                   <button
                     type="button"
                     onClick={() => setQuickSaleModal({ open: true, editingOp: null })}
-                    className="odyssey-btn-primary h-9 px-3.5 text-xs sm:ml-auto"
+                    className="odyssey-btn-primary w-full sm:w-auto h-9 px-3.5 text-xs sm:ml-auto"
                   >
                     <Plus className="w-3.5 h-3.5" />
                     Nova venda direta
@@ -3390,7 +3457,7 @@ export const AgencyPage: React.FC<AgencyPageProps> = ({
                           key={s.operation.id}
                           type="button"
                           onClick={() => setSelectedOperationId(s.operation.id)}
-                          className="w-full text-left rounded-xl border border-white/10 bg-white/[0.03] hover:bg-white/[0.06] p-3 flex items-center justify-between gap-3 transition-colors"
+                          className="w-full text-left rounded-xl border border-white/10 bg-white/[0.03] hover:bg-white/[0.06] p-3 flex flex-wrap items-center justify-between gap-2.5 transition-colors"
                         >
                           <div className="min-w-0">
                             <div className="flex items-center gap-2">
@@ -3443,7 +3510,7 @@ export const AgencyPage: React.FC<AgencyPageProps> = ({
                       {pendingSupplierPayablesAgency.map((s) => (
                         <div
                           key={s.operation.id}
-                          className="rounded-xl border border-white/10 bg-white/[0.03] p-3 flex items-center justify-between gap-3"
+                          className="rounded-xl border border-white/10 bg-white/[0.03] p-3 flex flex-wrap items-center justify-between gap-2.5"
                         >
                           <div className="min-w-0">
                             <div className="flex items-center gap-2 flex-wrap">
@@ -3594,7 +3661,7 @@ export const AgencyPage: React.FC<AgencyPageProps> = ({
                       {detailedReport.quoteConversionRatePercent}%
                     </span>
                   </div>
-                  <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3">
+                  <div className="col-span-2 lg:col-span-1 rounded-xl border border-white/10 bg-white/[0.03] p-3">
                     <span className="text-[11px] text-slate-400 block">
                       Novos clientes no período
                     </span>
@@ -3610,39 +3677,41 @@ export const AgencyPage: React.FC<AgencyPageProps> = ({
                       <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-300 mb-2">
                         Resultados por tipo de produto
                       </h3>
-                      <table className="occupancy-table">
-                        <thead>
-                          <tr>
-                            <th>Produto</th>
-                            <th>Vendas (Cot.)</th>
-                            <th className="text-right">Vendido</th>
-                            <th className="text-right">Lucro est.</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {detailedReport.byProductType.map((row) => (
-                            <tr key={row.productType}>
-                              <td>{AGENCY_PRODUCT_MAP[row.productType].shortLabel}</td>
-                              <td className="font-mono">
-                                {row.salesCount}{' '}
-                                <span className="text-slate-400 text-[10.5px]">
-                                  ({row.quotesCount})
-                                </span>
-                              </td>
-                              <td className="text-right font-mono">
-                                {formatBRL(row.soldCents)}
-                              </td>
-                              <td
-                                className={`text-right font-mono font-semibold ${
-                                  row.profitCents >= 0 ? 'text-emerald-400' : 'text-red-400'
-                                }`}
-                              >
-                                {formatBRL(row.profitCents)}
-                              </td>
+                      <div className="overflow-x-auto">
+                        <table className="occupancy-table">
+                          <thead>
+                            <tr>
+                              <th>Produto</th>
+                              <th>Vendas (Cot.)</th>
+                              <th className="text-right">Vendido</th>
+                              <th className="text-right">Lucro est.</th>
                             </tr>
-                          ))}
-                        </tbody>
-                      </table>
+                          </thead>
+                          <tbody>
+                            {detailedReport.byProductType.map((row) => (
+                              <tr key={row.productType}>
+                                <td>{AGENCY_PRODUCT_MAP[row.productType].shortLabel}</td>
+                                <td className="font-mono">
+                                  {row.salesCount}{' '}
+                                  <span className="text-slate-400 text-[10.5px]">
+                                    ({row.quotesCount})
+                                  </span>
+                                </td>
+                                <td className="text-right font-mono">
+                                  {formatBRL(row.soldCents)}
+                                </td>
+                                <td
+                                  className={`text-right font-mono font-semibold ${
+                                    row.profitCents >= 0 ? 'text-emerald-400' : 'text-red-400'
+                                  }`}
+                                >
+                                  {formatBRL(row.profitCents)}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
 
                       <div className="occupancy-mobile-list">
                         {detailedReport.byProductType.map((row) => (
@@ -3672,30 +3741,32 @@ export const AgencyPage: React.FC<AgencyPageProps> = ({
                         </p>
                       ) : (
                         <>
-                          <table className="occupancy-table">
-                            <thead>
-                              <tr>
-                                <th>Responsável</th>
-                                <th>Atend. / Cot.</th>
-                                <th>Vendas</th>
-                                <th className="text-right">Vendido</th>
-                              </tr>
-                            </thead>
-                            <tbody>
-                              {detailedReport.byAssignedTo.map((r) => (
-                                <tr key={r.assignedTo}>
-                                  <td>{r.assignedTo}</td>
-                                  <td className="font-mono">
-                                    {r.inquiriesCount} / {r.quotesCount}
-                                  </td>
-                                  <td className="font-mono">{r.salesCount}</td>
-                                  <td className="text-right font-mono font-semibold text-white">
-                                    {formatBRL(r.soldCents)}
-                                  </td>
+                          <div className="overflow-x-auto">
+                            <table className="occupancy-table">
+                              <thead>
+                                <tr>
+                                  <th>Responsável</th>
+                                  <th>Atend. / Cot.</th>
+                                  <th>Vendas</th>
+                                  <th className="text-right">Vendido</th>
                                 </tr>
-                              ))}
-                            </tbody>
-                          </table>
+                              </thead>
+                              <tbody>
+                                {detailedReport.byAssignedTo.map((r) => (
+                                  <tr key={r.assignedTo}>
+                                    <td>{r.assignedTo}</td>
+                                    <td className="font-mono">
+                                      {r.inquiriesCount} / {r.quotesCount}
+                                    </td>
+                                    <td className="font-mono">{r.salesCount}</td>
+                                    <td className="text-right font-mono font-semibold text-white">
+                                      {formatBRL(r.soldCents)}
+                                    </td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
 
                           <div className="occupancy-mobile-list">
                             {detailedReport.byAssignedTo.map((r) => (

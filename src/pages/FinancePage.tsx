@@ -6,6 +6,7 @@ import {
   Ban,
   CheckCircle2,
   Clock,
+  Download,
   Edit3,
   ExternalLink,
   Landmark,
@@ -27,6 +28,7 @@ import {
 import { AGENCY_PAYMENT_METHOD_LABELS } from '../domain/agencyEngine';
 import { formatDateBR } from '../domain/dates';
 import { formatBRL } from '../domain/money';
+import { buildFinanceCsv, downloadCsvFile } from '../domain/csvExport';
 import { defaultFinanceService } from '../services/financeService';
 import { ConfirmDialog, useToast } from '../components/ui/Feedback';
 import { FinanceCharts } from '../components/finance/FinanceCharts';
@@ -264,6 +266,27 @@ export const FinancePage: React.FC<FinancePageProps> = ({
             </button>
           ))}
         </div>
+
+        {report && (
+          <button
+            type="button"
+            onClick={() => {
+              const csv = buildFinanceCsv(subView, report);
+              const dateTag = new Date().toISOString().slice(0, 10);
+              downloadCsvFile(`odyssey-financeiro-${subView}-${dateTag}.csv`, csv);
+              showToast(
+                'success',
+                'Planilha CSV exportada',
+                'Arquivo pronto para abrir no Excel com os filtros atuais.'
+              );
+            }}
+            className="odyssey-btn-outline h-9 px-3.5 text-xs shrink-0 self-start lg:self-auto"
+            title="Exportar visão atual para CSV (Excel)"
+          >
+            <Download className="w-3.5 h-3.5 text-sky-400" />
+            Exportar CSV
+          </button>
+        )}
       </div>
 
       {/* Filtros Globais do Financeiro */}
@@ -731,61 +754,99 @@ export const FinancePage: React.FC<FinancePageProps> = ({
                     </p>
                   </div>
                 ) : (
-                  <div className="overflow-x-auto">
-                    <table className="occupancy-table">
-                      <thead>
-                        <tr>
-                          <th>Data</th>
-                          <th>Origem</th>
-                          <th>Descrição / Categoria</th>
-                          <th>Fornecedor / Favorecido</th>
-                          <th>Forma</th>
-                          <th className="text-right">Valor</th>
-                          <th className="text-right">Acesso</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {report.expenses.map((exp) => (
-                          <tr key={exp.id}>
-                            <td className="font-mono whitespace-nowrap">
-                              {formatDateBR(exp.date)}
-                            </td>
-                            <td>
-                              <span className="text-xs font-medium text-sky-300 block">
-                                {exp.originLabel}
-                              </span>
-                              <small>{exp.subOriginLabel}</small>
-                            </td>
-                            <td>
-                              {exp.description}
-                              <small>{exp.category}</small>
-                            </td>
-                            <td>{exp.counterpartyName}</td>
-                            <td className="whitespace-nowrap text-xs">
-                              {getMethodLabel(exp.method)}
-                            </td>
-                            <td className="text-right font-mono font-semibold text-rose-300 whitespace-nowrap tabular-nums">
-                              {formatBRL(exp.netCashCents)}
-                            </td>
-                            <td className="text-right">
-                              {exp.origin !== 'manual' ? (
-                                <button
-                                  type="button"
-                                  onClick={() => handleOpenSource(exp.sourceRef)}
-                                  className="text-xs text-sky-300 hover:underline inline-flex items-center gap-1"
-                                >
-                                  Abrir
-                                  <ExternalLink className="w-3 h-3" />
-                                </button>
-                              ) : (
-                                <span className="text-[11px] text-slate-500">Manual</span>
-                              )}
-                            </td>
+                  <>
+                    <div className="overflow-x-auto">
+                      <table className="occupancy-table">
+                        <thead>
+                          <tr>
+                            <th>Data</th>
+                            <th>Origem</th>
+                            <th>Descrição / Categoria</th>
+                            <th>Fornecedor / Favorecido</th>
+                            <th>Forma</th>
+                            <th className="text-right">Valor</th>
+                            <th className="text-right">Acesso</th>
                           </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
+                        </thead>
+                        <tbody>
+                          {report.expenses.map((exp) => (
+                            <tr key={exp.id}>
+                              <td className="font-mono whitespace-nowrap">
+                                {formatDateBR(exp.date)}
+                              </td>
+                              <td>
+                                <span className="text-xs font-medium text-sky-300 block">
+                                  {exp.originLabel}
+                                </span>
+                                <small>{exp.subOriginLabel}</small>
+                              </td>
+                              <td>
+                                {exp.description}
+                                <small>{exp.category}</small>
+                              </td>
+                              <td>{exp.counterpartyName}</td>
+                              <td className="whitespace-nowrap text-xs">
+                                {getMethodLabel(exp.method)}
+                              </td>
+                              <td className="text-right font-mono font-semibold text-rose-300 whitespace-nowrap tabular-nums">
+                                {formatBRL(exp.netCashCents)}
+                              </td>
+                              <td className="text-right">
+                                {exp.origin !== 'manual' ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleOpenSource(exp.sourceRef)}
+                                    className="text-xs text-sky-300 hover:underline inline-flex items-center gap-1"
+                                  >
+                                    Abrir
+                                    <ExternalLink className="w-3 h-3" />
+                                  </button>
+                                ) : (
+                                  <span className="text-[11px] text-slate-500">Manual</span>
+                                )}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+
+                    <div className="occupancy-mobile-list">
+                      {report.expenses.map((exp) => (
+                        <div key={exp.id} className="occupancy-mobile-card space-y-2">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <span className="text-xs font-semibold text-white block truncate">
+                                {exp.description}
+                              </span>
+                              <span className="text-[11px] text-slate-400 block">
+                                {exp.originLabel} · {exp.counterpartyName} ·{' '}
+                                {formatDateBR(exp.date)}
+                              </span>
+                              <span className="text-[10.5px] text-slate-500 block">
+                                {exp.category} · {getMethodLabel(exp.method)}
+                              </span>
+                            </div>
+                            <strong className="font-mono text-xs text-rose-300 tabular-nums shrink-0">
+                              {formatBRL(exp.netCashCents)}
+                            </strong>
+                          </div>
+                          {exp.origin !== 'manual' && (
+                            <div className="flex items-center justify-end pt-1.5 border-t border-white/10">
+                              <button
+                                type="button"
+                                onClick={() => handleOpenSource(exp.sourceRef)}
+                                className="odyssey-btn-outline h-8 px-2.5 text-[11px]"
+                              >
+                                <ExternalLink className="w-3 h-3" />
+                                Abrir origem
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </>
                 )}
               </section>
 
@@ -933,77 +994,141 @@ export const FinancePage: React.FC<FinancePageProps> = ({
                   <p>Todos os recebimentos ativos estão em dia neste filtro.</p>
                 </div>
               ) : (
-                <div className="overflow-x-auto">
-                  <table className="occupancy-table">
-                    <thead>
-                      <tr>
-                        <th>Origem</th>
-                        <th>Operação / Título</th>
-                        <th>Cliente</th>
-                        <th>Data ref.</th>
-                        <th className="text-right">Total</th>
-                        <th className="text-right">Recebido</th>
-                        <th className="text-right">Saldo pendente</th>
-                        <th className="text-right">Ação</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {report.receivables.map((rec) => (
-                        <tr key={rec.id}>
-                          <td>
-                            <span className="text-xs font-medium text-sky-300 block">
-                              {rec.originLabel}
-                            </span>
-                            <small>{rec.category}</small>
-                          </td>
-                          <td>
-                            {rec.title}
-                            <small>{rec.statusLabel}</small>
-                          </td>
-                          <td>{rec.counterpartyName}</td>
-                          <td className="font-mono whitespace-nowrap">
-                            {rec.dueDate ? formatDateBR(rec.dueDate) : '—'}
-                            {rec.isOverdue && (
-                              <small className="text-red-300 font-sans">Em atraso</small>
-                            )}
-                          </td>
-                          <td className="text-right font-mono tabular-nums">
-                            {formatBRL(rec.totalCents)}
-                          </td>
-                          <td className="text-right font-mono text-emerald-400 tabular-nums">
-                            {formatBRL(rec.receivedCents)}
-                          </td>
-                          <td className="text-right font-mono font-semibold text-amber-300 tabular-nums">
-                            {formatBRL(rec.pendingCents)}
-                          </td>
-                          <td className="text-right whitespace-nowrap">
-                            <div className="inline-flex items-center gap-1.5">
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setSettlementTarget({ kind: 'receivable', item: rec })
-                                }
-                                className="odyssey-btn-primary h-7 px-2.5 text-[11px]"
-                              >
-                                Receber
-                              </button>
-                              {rec.origin !== 'manual' && (
+                <>
+                  <div className="overflow-x-auto">
+                    <table className="occupancy-table">
+                      <thead>
+                        <tr>
+                          <th>Origem</th>
+                          <th>Operação / Título</th>
+                          <th>Cliente</th>
+                          <th>Data ref.</th>
+                          <th className="text-right">Total</th>
+                          <th className="text-right">Recebido</th>
+                          <th className="text-right">Saldo pendente</th>
+                          <th className="text-right">Ação</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {report.receivables.map((rec) => (
+                          <tr key={rec.id}>
+                            <td>
+                              <span className="text-xs font-medium text-sky-300 block">
+                                {rec.originLabel}
+                              </span>
+                              <small>{rec.category}</small>
+                            </td>
+                            <td>
+                              {rec.title}
+                              <small>{rec.statusLabel}</small>
+                            </td>
+                            <td>{rec.counterpartyName}</td>
+                            <td className="font-mono whitespace-nowrap">
+                              {rec.dueDate ? formatDateBR(rec.dueDate) : '—'}
+                              {rec.isOverdue && (
+                                <small className="text-red-300 font-sans">Em atraso</small>
+                              )}
+                            </td>
+                            <td className="text-right font-mono tabular-nums">
+                              {formatBRL(rec.totalCents)}
+                            </td>
+                            <td className="text-right font-mono text-emerald-400 tabular-nums">
+                              {formatBRL(rec.receivedCents)}
+                            </td>
+                            <td className="text-right font-mono font-semibold text-amber-300 tabular-nums">
+                              {formatBRL(rec.pendingCents)}
+                            </td>
+                            <td className="text-right whitespace-nowrap">
+                              <div className="inline-flex items-center gap-1.5">
                                 <button
                                   type="button"
-                                  onClick={() => handleOpenSource(rec.sourceRef)}
-                                  className="h-7 w-7 rounded-md border border-white/10 inline-flex items-center justify-center text-sky-300 hover:bg-white/10"
-                                  title="Abrir na origem"
+                                  onClick={() =>
+                                    setSettlementTarget({ kind: 'receivable', item: rec })
+                                  }
+                                  className="odyssey-btn-primary h-7 px-2.5 text-[11px]"
                                 >
-                                  <ExternalLink className="w-3 h-3" />
+                                  Receber
                                 </button>
-                              )}
-                            </div>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                                {rec.origin !== 'manual' && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleOpenSource(rec.sourceRef)}
+                                    className="h-7 w-7 rounded-md border border-white/10 inline-flex items-center justify-center text-sky-300 hover:bg-white/10"
+                                    title="Abrir na origem"
+                                  >
+                                    <ExternalLink className="w-3 h-3" />
+                                  </button>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  <div className="occupancy-mobile-list">
+                    {report.receivables.map((rec) => (
+                      <div key={rec.id} className="occupancy-mobile-card space-y-2">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <span className="text-[11px] font-medium text-sky-300 block">
+                              {rec.originLabel} · {rec.category}
+                            </span>
+                            <span className="text-xs font-semibold text-white block truncate">
+                              {rec.title}
+                            </span>
+                            <span className="text-[11px] text-slate-400 block truncate">
+                              {rec.counterpartyName} · {rec.statusLabel}
+                            </span>
+                          </div>
+                          <div className="text-right shrink-0">
+                            <strong className="font-mono text-xs text-amber-300 tabular-nums block">
+                              {formatBRL(rec.pendingCents)}
+                            </strong>
+                            {rec.isOverdue && (
+                              <span className="text-[10px] text-red-300 font-medium">
+                                Em atraso
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-slate-400 tabular-nums">
+                          <span>Total {formatBRL(rec.totalCents)}</span>
+                          <span className="text-emerald-400">
+                            Rec. {formatBRL(rec.receivedCents)}
+                          </span>
+                          <span>
+                            Ref. {rec.dueDate ? formatDateBR(rec.dueDate) : '—'}
+                          </span>
+                        </div>
+
+                        <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-white/10">
+                          {rec.origin !== 'manual' && (
+                            <button
+                              type="button"
+                              onClick={() => handleOpenSource(rec.sourceRef)}
+                              className="odyssey-btn-outline h-8 px-2.5 text-[11px]"
+                            >
+                              <ExternalLink className="w-3 h-3" />
+                              Abrir origem
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setSettlementTarget({ kind: 'receivable', item: rec })
+                            }
+                            className="odyssey-btn-primary h-8 px-3 text-[11px] flex-1 sm:flex-none"
+                          >
+                            Receber
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </>
               )}
             </section>
           )}
@@ -1032,84 +1157,157 @@ export const FinancePage: React.FC<FinancePageProps> = ({
                   <p>Todos os compromissos com fornecedores e despesas estão quitados.</p>
                 </div>
               ) : (
-                <div className="overflow-x-auto">
-                  <table className="occupancy-table">
-                    <thead>
-                      <tr>
-                        <th>Origem</th>
-                        <th>Compromisso</th>
-                        <th>Fornecedor / Favorecido</th>
-                        <th>Vencimento</th>
-                        <th className="text-right">Contratado</th>
-                        <th className="text-right">Pago</th>
-                        <th className="text-right">Pendente</th>
-                        <th className="text-right">Ação</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {report.payables.map((pay) => (
-                        <tr key={pay.id}>
-                          <td>
-                            <span className="text-xs font-medium text-sky-300 block">
-                              {pay.originLabel}
-                            </span>
-                            <small>{pay.category}</small>
-                          </td>
-                          <td>
-                            {pay.title}
-                            <small>{pay.statusLabel}</small>
-                          </td>
-                          <td>{pay.counterpartyName}</td>
-                          <td className="font-mono whitespace-nowrap">
-                            {pay.dueDate ? formatDateBR(pay.dueDate) : 'Sem vencimento'}
-                            {pay.isOverdue && (
-                              <small className="text-red-300 font-sans">Vencido</small>
-                            )}
-                            {!pay.isOverdue && pay.isDueSoon && (
-                              <small className="text-amber-300 font-sans">Vence em breve</small>
-                            )}
-                          </td>
-                          <td className="text-right font-mono tabular-nums">
-                            {formatBRL(pay.totalCents)}
-                          </td>
-                          <td className="text-right font-mono text-emerald-400 tabular-nums">
-                            {formatBRL(pay.paidCents)}
-                          </td>
-                          <td
-                            className={`text-right font-mono font-semibold tabular-nums ${
-                              pay.isOverdue ? 'text-red-400' : 'text-amber-300'
-                            }`}
-                          >
-                            {formatBRL(pay.pendingCents)}
-                          </td>
-                          <td className="text-right whitespace-nowrap">
-                            <div className="inline-flex items-center gap-1.5">
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setSettlementTarget({ kind: 'payable', item: pay })
-                                }
-                                className="odyssey-btn-primary h-7 px-2.5 text-[11px]"
-                              >
-                                Pagar
-                              </button>
-                              {pay.origin !== 'manual' && (
+                <>
+                  <div className="overflow-x-auto">
+                    <table className="occupancy-table">
+                      <thead>
+                        <tr>
+                          <th>Origem</th>
+                          <th>Compromisso</th>
+                          <th>Fornecedor / Favorecido</th>
+                          <th>Vencimento</th>
+                          <th className="text-right">Contratado</th>
+                          <th className="text-right">Pago</th>
+                          <th className="text-right">Pendente</th>
+                          <th className="text-right">Ação</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {report.payables.map((pay) => (
+                          <tr key={pay.id}>
+                            <td>
+                              <span className="text-xs font-medium text-sky-300 block">
+                                {pay.originLabel}
+                              </span>
+                              <small>{pay.category}</small>
+                            </td>
+                            <td>
+                              {pay.title}
+                              <small>{pay.statusLabel}</small>
+                            </td>
+                            <td>{pay.counterpartyName}</td>
+                            <td className="font-mono whitespace-nowrap">
+                              {pay.dueDate ? formatDateBR(pay.dueDate) : 'Sem vencimento'}
+                              {pay.isOverdue && (
+                                <small className="text-red-300 font-sans">Vencido</small>
+                              )}
+                              {!pay.isOverdue && pay.isDueSoon && (
+                                <small className="text-amber-300 font-sans">Vence em breve</small>
+                              )}
+                            </td>
+                            <td className="text-right font-mono tabular-nums">
+                              {formatBRL(pay.totalCents)}
+                            </td>
+                            <td className="text-right font-mono text-emerald-400 tabular-nums">
+                              {formatBRL(pay.paidCents)}
+                            </td>
+                            <td
+                              className={`text-right font-mono font-semibold tabular-nums ${
+                                pay.isOverdue ? 'text-red-400' : 'text-amber-300'
+                              }`}
+                            >
+                              {formatBRL(pay.pendingCents)}
+                            </td>
+                            <td className="text-right whitespace-nowrap">
+                              <div className="inline-flex items-center gap-1.5">
                                 <button
                                   type="button"
-                                  onClick={() => handleOpenSource(pay.sourceRef)}
-                                  className="h-7 w-7 rounded-md border border-white/10 inline-flex items-center justify-center text-sky-300 hover:bg-white/10"
-                                  title="Abrir na origem"
+                                  onClick={() =>
+                                    setSettlementTarget({ kind: 'payable', item: pay })
+                                  }
+                                  className="odyssey-btn-primary h-7 px-2.5 text-[11px]"
                                 >
-                                  <ExternalLink className="w-3 h-3" />
+                                  Pagar
                                 </button>
-                              )}
-                            </div>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                                {pay.origin !== 'manual' && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleOpenSource(pay.sourceRef)}
+                                    className="h-7 w-7 rounded-md border border-white/10 inline-flex items-center justify-center text-sky-300 hover:bg-white/10"
+                                    title="Abrir na origem"
+                                  >
+                                    <ExternalLink className="w-3 h-3" />
+                                  </button>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  <div className="occupancy-mobile-list">
+                    {report.payables.map((pay) => (
+                      <div key={pay.id} className="occupancy-mobile-card space-y-2">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <span className="text-[11px] font-medium text-sky-300 block">
+                              {pay.originLabel} · {pay.category}
+                            </span>
+                            <span className="text-xs font-semibold text-white block truncate">
+                              {pay.title}
+                            </span>
+                            <span className="text-[11px] text-slate-400 block truncate">
+                              {pay.counterpartyName} · {pay.statusLabel}
+                            </span>
+                          </div>
+                          <div className="text-right shrink-0">
+                            <strong
+                              className={`font-mono text-xs tabular-nums block ${
+                                pay.isOverdue ? 'text-red-400' : 'text-amber-300'
+                              }`}
+                            >
+                              {formatBRL(pay.pendingCents)}
+                            </strong>
+                            {pay.isOverdue && (
+                              <span className="text-[10px] text-red-300 font-medium">
+                                Vencido
+                              </span>
+                            )}
+                            {!pay.isOverdue && pay.isDueSoon && (
+                              <span className="text-[10px] text-amber-300 font-medium">
+                                Vence em breve
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-slate-400 tabular-nums">
+                          <span>Contr. {formatBRL(pay.totalCents)}</span>
+                          <span className="text-emerald-400">
+                            Pago {formatBRL(pay.paidCents)}
+                          </span>
+                          <span>
+                            Venc. {pay.dueDate ? formatDateBR(pay.dueDate) : 'Sem venc.'}
+                          </span>
+                        </div>
+
+                        <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-white/10">
+                          {pay.origin !== 'manual' && (
+                            <button
+                              type="button"
+                              onClick={() => handleOpenSource(pay.sourceRef)}
+                              className="odyssey-btn-outline h-8 px-2.5 text-[11px]"
+                            >
+                              <ExternalLink className="w-3 h-3" />
+                              Abrir origem
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setSettlementTarget({ kind: 'payable', item: pay })
+                            }
+                            className="odyssey-btn-primary h-8 px-3 text-[11px] flex-1 sm:flex-none"
+                          >
+                            Pagar
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </>
               )}
             </section>
           )}

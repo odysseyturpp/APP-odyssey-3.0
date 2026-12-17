@@ -640,7 +640,7 @@ export const ExcursionsPage: React.FC<ExcursionsPageProps> = ({
                   </p>
 
                   {/* Indicador Caravanas */}
-                  <div className="flex items-center justify-between gap-2 text-[11px]">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
                     {ex.caravanasRegistered === true ? (
                       <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-400/25 text-emerald-300 font-medium">
                         <CheckCircle2 className="w-3 h-3 shrink-0" />
@@ -716,7 +716,7 @@ export const ExcursionsPage: React.FC<ExcursionsPageProps> = ({
 
                 {/* Rodapé Financeiro Rápido */}
                 <div className="flex items-center justify-between text-xs gap-2">
-                  <div className="tabular-nums truncate">
+                  <div className="min-w-0 flex-1 tabular-nums truncate">
                     <span className="font-mono text-emerald-400 font-medium">
                       Rec. {formatBRL(item.closing.cashReceivedCents)}
                     </span>

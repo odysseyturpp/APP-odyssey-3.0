@@ -317,65 +317,131 @@ export const ExcursionPaymentsPanel: React.FC<ExcursionPaymentsPanelProps> = ({
             </p>
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="occupancy-table">
-              <thead>
-                <tr>
-                  <th>Participante</th>
-                  <th className="text-right!">Contratado</th>
-                  <th className="text-right!">Recebido</th>
-                  <th className="text-right!">Saldo</th>
-                  <th className="pl-4!">Situação</th>
-                  <th className="text-right! pr-0!">Ações</th>
-                </tr>
-              </thead>
-              <tbody>
-                {summaries.map((s) => (
-                  <tr key={s.participant.id}>
-                    <td>{s.participant.fullName}</td>
-                    <td className="text-right font-mono text-xs tabular-nums text-slate-300">
-                      {formatBRL(s.contractedCents)}
-                    </td>
-                    <td className="text-right font-mono text-xs tabular-nums text-emerald-400">
-                      {formatBRL(s.netReceivedCents)}
-                    </td>
-                    <td className="text-right font-mono text-xs tabular-nums font-semibold text-amber-300">
-                      {formatBRL(
-                        s.pendingRefundCents > 0
-                          ? s.pendingRefundCents
-                          : s.remainingBalanceCents
-                      )}
-                    </td>
-                    <td className="pl-4!">
+          <>
+            <div className="overflow-x-auto">
+              <table className="occupancy-table">
+                <thead>
+                  <tr>
+                    <th>Participante</th>
+                    <th className="text-right!">Contratado</th>
+                    <th className="text-right!">Recebido</th>
+                    <th className="text-right!">Saldo</th>
+                    <th className="pl-4!">Situação</th>
+                    <th className="text-right! pr-0!">Ações</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {summaries.map((s) => (
+                    <tr key={s.participant.id}>
+                      <td>{s.participant.fullName}</td>
+                      <td className="text-right font-mono text-xs tabular-nums text-slate-300">
+                        {formatBRL(s.contractedCents)}
+                      </td>
+                      <td className="text-right font-mono text-xs tabular-nums text-emerald-400">
+                        {formatBRL(s.netReceivedCents)}
+                      </td>
+                      <td className="text-right font-mono text-xs tabular-nums font-semibold text-amber-300">
+                        {formatBRL(
+                          s.pendingRefundCents > 0
+                            ? s.pendingRefundCents
+                            : s.remainingBalanceCents
+                        )}
+                      </td>
+                      <td className="pl-4!">
+                        <PaymentStatusLabel status={s.paymentStatus} />
+                      </td>
+                      <td className="text-right whitespace-nowrap space-x-2 pr-0!">
+                        {s.remainingBalanceCents > 0 &&
+                          s.reservation.status !== 'cancelada' &&
+                          s.reservation.status !== 'lista_espera' && (
+                            <button
+                              type="button"
+                              onClick={() => openQuickTx(s, 'pagamento')}
+                              className="text-xs font-medium text-sky-300 hover:text-sky-200 hover:underline"
+                            >
+                              Receber
+                            </button>
+                          )}
+                        {s.netReceivedCents > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => openQuickTx(s, 'estorno')}
+                            className="text-xs font-medium text-red-400 hover:text-red-300 hover:underline"
+                          >
+                            Estornar
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="occupancy-mobile-list">
+              {summaries.map((s) => {
+                const pendingVal =
+                  s.pendingRefundCents > 0
+                    ? s.pendingRefundCents
+                    : s.remainingBalanceCents;
+                const canReceive =
+                  s.remainingBalanceCents > 0 &&
+                  s.reservation.status !== 'cancelada' &&
+                  s.reservation.status !== 'lista_espera';
+                const canRefund = s.netReceivedCents > 0;
+                return (
+                  <div key={s.participant.id} className="occupancy-mobile-card space-y-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <span className="font-semibold text-sm text-white block truncate">
+                          {s.participant.fullName}
+                        </span>
+                        <span className="text-[11px] text-slate-400 block">
+                          Contratado {formatBRL(s.contractedCents)} · Recebido{' '}
+                          <span className="text-emerald-400 font-mono">
+                            {formatBRL(s.netReceivedCents)}
+                          </span>
+                        </span>
+                      </div>
                       <PaymentStatusLabel status={s.paymentStatus} />
-                    </td>
-                    <td className="text-right whitespace-nowrap space-x-2 pr-0!">
-                      {s.remainingBalanceCents > 0 &&
-                        s.reservation.status !== 'cancelada' &&
-                        s.reservation.status !== 'lista_espera' && (
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs pt-1.5 border-t border-white/10">
+                      <span className="text-slate-400">
+                        {s.pendingRefundCents > 0 ? 'A devolver' : 'Saldo'}
+                      </span>
+                      <strong className="font-mono text-amber-300 tabular-nums">
+                        {formatBRL(pendingVal)}
+                      </strong>
+                    </div>
+
+                    {(canReceive || canRefund) && (
+                      <div className="flex flex-wrap items-center gap-2 pt-1.5 border-t border-white/10">
+                        {canReceive && (
                           <button
                             type="button"
                             onClick={() => openQuickTx(s, 'pagamento')}
-                            className="text-xs font-medium text-sky-300 hover:text-sky-200 hover:underline"
+                            className="odyssey-btn-primary min-h-9 px-3 text-xs flex-1"
                           >
                             Receber
                           </button>
                         )}
-                      {s.netReceivedCents > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => openQuickTx(s, 'estorno')}
-                          className="text-xs font-medium text-red-400 hover:text-red-300 hover:underline"
-                        >
-                          Estornar
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                        {canRefund && (
+                          <button
+                            type="button"
+                            onClick={() => openQuickTx(s, 'estorno')}
+                            className="odyssey-btn-outline min-h-9 px-3 text-xs text-red-300 border-red-400/25 flex-1"
+                          >
+                            Estornar
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </>
         )}
       </section>
 
@@ -393,53 +459,87 @@ export const ExcursionPaymentsPanel: React.FC<ExcursionPaymentsPanelProps> = ({
             Nenhuma movimentação financeira registrada ainda.
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="occupancy-table">
-              <thead>
-                <tr>
-                  <th>Data</th>
-                  <th>Participante</th>
-                  <th>Descrição</th>
-                  <th>Forma</th>
-                  <th>Tipo</th>
-                  <th className="text-right! pr-0!">Valor</th>
-                </tr>
-              </thead>
-              <tbody>
-                {allTransactions.map(({ tx, participantName }) => (
-                  <tr key={tx.id}>
-                    <td className="font-mono text-xs tabular-nums text-slate-300 font-normal!">
-                      {formatDateBR(tx.date)}
-                    </td>
-                    <td className="font-medium text-white">
-                      {participantName}
-                    </td>
-                    <td className="text-xs text-slate-300">
-                      {tx.description}
-                    </td>
-                    <td className="text-xs text-slate-400">
-                      {PAYMENT_METHOD_LABELS[tx.method]}
-                    </td>
-                    <td className="text-xs font-medium">
-                      {tx.type === 'estorno' ? (
-                        <span className="text-red-400">Estorno</span>
-                      ) : (
-                        <span className="text-emerald-400">Pagamento</span>
-                      )}
-                    </td>
-                    <td
-                      className={`text-right font-mono text-xs font-semibold tabular-nums pr-0! ${
+          <>
+            <div className="overflow-x-auto">
+              <table className="occupancy-table">
+                <thead>
+                  <tr>
+                    <th>Data</th>
+                    <th>Participante</th>
+                    <th>Descrição</th>
+                    <th>Forma</th>
+                    <th>Tipo</th>
+                    <th className="text-right! pr-0!">Valor</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {allTransactions.map(({ tx, participantName }) => (
+                    <tr key={tx.id}>
+                      <td className="font-mono text-xs tabular-nums text-slate-300 font-normal!">
+                        {formatDateBR(tx.date)}
+                      </td>
+                      <td className="font-medium text-white">
+                        {participantName}
+                      </td>
+                      <td className="text-xs text-slate-300">
+                        {tx.description}
+                      </td>
+                      <td className="text-xs text-slate-400">
+                        {PAYMENT_METHOD_LABELS[tx.method]}
+                      </td>
+                      <td className="text-xs font-medium">
+                        {tx.type === 'estorno' ? (
+                          <span className="text-red-400">Estorno</span>
+                        ) : (
+                          <span className="text-emerald-400">Pagamento</span>
+                        )}
+                      </td>
+                      <td
+                        className={`text-right font-mono text-xs font-semibold tabular-nums pr-0! ${
+                          tx.type === 'estorno' ? 'text-red-400' : 'text-emerald-400'
+                        }`}
+                      >
+                        {tx.type === 'estorno' ? '-' : '+'}
+                        {formatBRL(tx.amountCents)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="occupancy-mobile-list">
+              {allTransactions.map(({ tx, participantName }) => (
+                <div key={tx.id} className="occupancy-mobile-card space-y-1.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <span className="text-xs font-semibold text-white block truncate">
+                        {participantName}
+                      </span>
+                      <span className="text-[11px] text-slate-300 block truncate">
+                        {tx.description}
+                      </span>
+                    </div>
+                    <strong
+                      className={`font-mono text-xs tabular-nums shrink-0 ${
                         tx.type === 'estorno' ? 'text-red-400' : 'text-emerald-400'
                       }`}
                     >
                       {tx.type === 'estorno' ? '-' : '+'}
                       {formatBRL(tx.amountCents)}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                    </strong>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
+                    <span>
+                      {tx.type === 'estorno' ? 'Estorno' : 'Pagamento'} ·{' '}
+                      {PAYMENT_METHOD_LABELS[tx.method]}
+                    </span>
+                    <span className="font-mono">{formatDateBR(tx.date)}</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </>
         )}
       </section>
     </div>
