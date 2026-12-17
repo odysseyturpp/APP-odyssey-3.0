@@ -82,6 +82,7 @@ export interface SaveCaravanasTransferInput {
 export interface SaveSupplierExpenseInput {
   id?: string;
   excursionId: string;
+  supplierId?: string;
   supplierName: string;
   description: string;
   category: string;
@@ -453,8 +454,17 @@ export class ExcursionManagementService {
       return { errors: { general: 'Excursão não encontrada.' } };
     }
 
-    if (!input.supplierName.trim()) {
-      errors.supplierName = 'Informe o nome do fornecedor.';
+    const linkedSupplier = input.supplierId?.trim()
+      ? await this.repos.suppliers.getById(input.supplierId.trim())
+      : null;
+    const resolvedSupplierName = (
+      input.supplierName.trim() ||
+      linkedSupplier?.tradeName ||
+      ''
+    ).trim();
+
+    if (!resolvedSupplierName) {
+      errors.supplierName = 'Informe ou selecione o fornecedor.';
     }
     if (!input.description.trim()) {
       errors.description = 'Informe a descrição da despesa.';
@@ -505,10 +515,20 @@ export class ExcursionManagementService {
       : null;
     const now = new Date().toISOString();
 
+    const resolvedSupplierId =
+      input.supplierId !== undefined
+        ? input.supplierId.trim() || undefined
+        : existing &&
+            existing.supplierName.trim().toLowerCase() ===
+              resolvedSupplierName.toLowerCase()
+          ? existing.supplierId
+          : undefined;
+
     const record: SupplierExpense = {
       id: existing?.id ?? input.id ?? generateId('exp'),
       excursionId: input.excursionId,
-      supplierName: input.supplierName.trim(),
+      supplierId: resolvedSupplierId,
+      supplierName: resolvedSupplierName,
       description: input.description.trim(),
       category: categoryClean,
       contractedAmountCents: Math.round(input.contractedAmountCents),

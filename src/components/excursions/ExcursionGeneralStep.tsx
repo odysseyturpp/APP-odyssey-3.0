@@ -27,6 +27,7 @@ import { getValidBlockedSeatsSet, normalizeSeatNumber } from '../../domain/rules
 import { generateId } from '../../repositories/localStorageDb';
 import { DestinationAutocomplete } from './DestinationAutocomplete';
 import { MoneyInput } from '../ui/MoneyInput';
+import { SupplierSelectorField } from '../agency/SupplierSelectorField';
 
 export type ExcursionDraftData = Omit<Excursion, 'id' | 'createdAt' | 'updatedAt'> & {
   id?: string;
@@ -904,7 +905,7 @@ export const ExcursionGeneralStep: React.FC<ExcursionGeneralStepProps> = ({
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
           <div>
             <label className="block text-xs font-medium text-slate-300 mb-1">
               Tipo de transporte
@@ -927,24 +928,6 @@ export const ExcursionGeneralStep: React.FC<ExcursionGeneralStepProps> = ({
               <option value="van">Van</option>
               <option value="outro">Outro</option>
             </select>
-          </div>
-
-          <div>
-            <label className="block text-xs font-medium text-slate-300 mb-1">
-              Empresa / fornecedor
-            </label>
-            <input
-              type="text"
-              value={draft.transport.supplier}
-              onChange={(e) =>
-                onChange({
-                  ...draft,
-                  transport: { ...draft.transport, supplier: e.target.value },
-                })
-              }
-              placeholder="Viação / Fretadora"
-              className="odyssey-input"
-            />
           </div>
 
           <div>
@@ -990,6 +973,26 @@ export const ExcursionGeneralStep: React.FC<ExcursionGeneralStepProps> = ({
             {errors.totalCapacity && (
               <p className="mt-1 text-xs text-red-400">{errors.totalCapacity}</p>
             )}
+          </div>
+
+          <div className="sm:col-span-2 lg:col-span-3">
+            <SupplierSelectorField
+              label="Empresa / fornecedor de transporte"
+              serviceFilter="transporte_excursao"
+              supplierId={draft.transport.supplierId}
+              supplierName={draft.transport.supplier}
+              placeholder="Viação / Fretadora"
+              onChange={(next) =>
+                onChange({
+                  ...draft,
+                  transport: {
+                    ...draft.transport,
+                    supplierId: next.supplierId,
+                    supplier: next.supplierName,
+                  },
+                })
+              }
+            />
           </div>
         </div>
 

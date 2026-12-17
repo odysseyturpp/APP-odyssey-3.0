@@ -31,6 +31,7 @@ import {
   useToast,
 } from '../ui/Feedback';
 import { MoneyInput } from '../ui/MoneyInput';
+import { SupplierSelectorField } from '../agency/SupplierSelectorField';
 
 interface SupplierExpensesPanelProps {
   excursion: Excursion;
@@ -50,6 +51,7 @@ const SUPPLIER_PAYMENT_METHODS: Record<SupplierPaymentMethod, string> = {
 
 interface ExpenseFormState {
   id?: string;
+  supplierId?: string;
   supplierName: string;
   description: string;
   category: string;
@@ -130,6 +132,7 @@ export const SupplierExpensesPanel: React.FC<SupplierExpensesPanelProps> = ({
     setAddingCategory(false);
     setNewCategoryName('');
     setForm({
+      supplierId: undefined,
       supplierName: '',
       description: '',
       category: categories[0] || 'Aluguel de ônibus',
@@ -149,6 +152,7 @@ export const SupplierExpensesPanel: React.FC<SupplierExpensesPanelProps> = ({
     setNewCategoryName('');
     setForm({
       id: e.id,
+      supplierId: e.supplierId,
       supplierName: e.supplierName,
       description: e.description,
       category: e.category,
@@ -643,21 +647,21 @@ export const SupplierExpensesPanel: React.FC<SupplierExpensesPanelProps> = ({
             </div>
 
             <div className="p-5 overflow-y-auto space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="space-y-4">
                 <div>
-                  <label className="block text-xs font-medium text-slate-300 mb-1">
-                    Nome do fornecedor <span className="text-red-400">*</span>
-                  </label>
-                  <input
-                    type="text"
-                    value={form.supplierName}
-                    onChange={(e) =>
-                      setForm({ ...form, supplierName: e.target.value })
-                    }
+                  <SupplierSelectorField
+                    label="Fornecedor *"
+                    serviceFilter="todos"
+                    supplierId={form.supplierId}
+                    supplierName={form.supplierName}
                     placeholder="Ex: Viação Oceano / Hotel Estrela"
-                    className={`odyssey-input ${
-                      errors.supplierName ? 'border-red-400/70' : ''
-                    }`}
+                    onChange={(next) =>
+                      setForm({
+                        ...form,
+                        supplierId: next.supplierId,
+                        supplierName: next.supplierName,
+                      })
+                    }
                   />
                   {errors.supplierName && (
                     <p className="mt-1 text-xs text-red-400">{errors.supplierName}</p>

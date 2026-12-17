@@ -1,15 +1,24 @@
 import {
+  AgencyClientPayment,
+  AgencyInquiry,
+  AgencyOperation,
+  AgencyQuote,
+  AgencySupplierPayment,
   CaravanasTransfer,
   Client,
   CostItem,
   DirectPassenger,
   DirectPassengerPayment,
   Excursion,
+  ManualFinanceEntry,
+  ManualFinancePayment,
   Participant,
   PaymentTransaction,
   Reservation,
+  Supplier,
   SupplierExpense,
   SupplierPayment,
+  TravelPackage,
 } from '../types/domain';
 
 export interface IExcursionRepository {
@@ -95,6 +104,59 @@ export interface ISupplierExpenseRepository {
   addCustomCategory(category: string): Promise<string[]>;
 }
 
+export interface IAgencyRepository {
+  getAllInquiries(): Promise<AgencyInquiry[]>;
+  getInquiryById(id: string): Promise<AgencyInquiry | null>;
+  saveInquiry(inquiry: AgencyInquiry): Promise<AgencyInquiry>;
+  deleteInquiry(id: string): Promise<void>;
+
+  getAllQuotes(): Promise<AgencyQuote[]>;
+  getQuoteById(id: string): Promise<AgencyQuote | null>;
+  saveQuote(quote: AgencyQuote): Promise<AgencyQuote>;
+  deleteQuote(id: string): Promise<void>;
+
+  getAllOperations(): Promise<AgencyOperation[]>;
+  getOperationById(id: string): Promise<AgencyOperation | null>;
+  saveOperation(operation: AgencyOperation): Promise<AgencyOperation>;
+  deleteOperation(id: string): Promise<void>;
+
+  getAllClientPayments(): Promise<AgencyClientPayment[]>;
+  getClientPaymentsByOperationId(operationId: string): Promise<AgencyClientPayment[]>;
+  appendClientPayment(payment: AgencyClientPayment): Promise<AgencyClientPayment>;
+
+  getAllSupplierPayments(): Promise<AgencySupplierPayment[]>;
+  getSupplierPaymentsByOperationId(operationId: string): Promise<AgencySupplierPayment[]>;
+  appendSupplierPayment(payment: AgencySupplierPayment): Promise<AgencySupplierPayment>;
+}
+
+export interface ISupplierRepository {
+  getAll(): Promise<Supplier[]>;
+  getById(id: string): Promise<Supplier | null>;
+  save(supplier: Supplier): Promise<Supplier>;
+  delete(id: string): Promise<void>;
+  getCustomCategories(): Promise<string[]>;
+  addCustomCategory(category: string): Promise<string[]>;
+}
+
+export interface IPackageRepository {
+  getAll(): Promise<TravelPackage[]>;
+  getById(id: string): Promise<TravelPackage | null>;
+  save(pkg: TravelPackage): Promise<TravelPackage>;
+  delete(id: string): Promise<void>;
+}
+
+export interface IFinanceRepository {
+  getAllEntries(): Promise<ManualFinanceEntry[]>;
+  getEntryById(id: string): Promise<ManualFinanceEntry | null>;
+  saveEntry(entry: ManualFinanceEntry): Promise<ManualFinanceEntry>;
+  deleteEntry(id: string): Promise<void>;
+
+  getAllPayments(): Promise<ManualFinancePayment[]>;
+  getPaymentsByEntryId(entryId: string): Promise<ManualFinancePayment[]>;
+  appendPayment(payment: ManualFinancePayment): Promise<ManualFinancePayment>;
+  deletePayment(id: string): Promise<void>;
+}
+
 export interface RepositoryContainer {
   excursions: IExcursionRepository;
   costs: ICostRepository;
@@ -104,5 +166,9 @@ export interface RepositoryContainer {
   directPassengers: IDirectPassengerRepository;
   caravanasTransfers: ICaravanasTransferRepository;
   supplierExpenses: ISupplierExpenseRepository;
+  suppliers: ISupplierRepository;
+  agency: IAgencyRepository;
+  packages: IPackageRepository;
+  finance: IFinanceRepository;
   runAtomic?<T>(operation: (repos: RepositoryContainer) => Promise<T>): Promise<T>;
 }

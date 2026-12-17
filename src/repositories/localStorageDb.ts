@@ -1,15 +1,24 @@
 import {
+  AgencyClientPayment,
+  AgencyInquiry,
+  AgencyOperation,
+  AgencyQuote,
+  AgencySupplierPayment,
   CaravanasTransfer,
   Client,
   CostItem,
   DirectPassenger,
   DirectPassengerPayment,
   Excursion,
+  ManualFinanceEntry,
+  ManualFinancePayment,
   Participant,
   PaymentTransaction,
   Reservation,
+  Supplier,
   SupplierExpense,
   SupplierPayment,
+  TravelPackage,
 } from '../types/domain';
 
 export interface OdysseyDatabaseSchema {
@@ -26,6 +35,16 @@ export interface OdysseyDatabaseSchema {
   supplierExpenses: SupplierExpense[];
   supplierPayments: SupplierPayment[];
   customExpenseCategories: string[];
+  suppliers?: Supplier[];
+  customSupplierCategories?: string[];
+  agencyInquiries?: AgencyInquiry[];
+  agencyQuotes?: AgencyQuote[];
+  agencyOperations?: AgencyOperation[];
+  agencyClientPayments?: AgencyClientPayment[];
+  agencySupplierPayments?: AgencySupplierPayment[];
+  travelPackages?: TravelPackage[];
+  manualFinanceEntries?: ManualFinanceEntry[];
+  manualFinancePayments?: ManualFinancePayment[];
 }
 
 export interface OdysseyBackupEnvelope {
@@ -50,6 +69,9 @@ export interface StorageHealthStatus {
     directPassengers: number;
     caravanasTransfers: number;
     supplierExpenses: number;
+    agencyOperations?: number;
+    travelPackages?: number;
+    manualFinanceEntries?: number;
   };
 }
 
@@ -70,6 +92,16 @@ const EMPTY_DB: OdysseyDatabaseSchema = {
   supplierExpenses: [],
   supplierPayments: [],
   customExpenseCategories: [],
+  suppliers: [],
+  customSupplierCategories: [],
+  agencyInquiries: [],
+  agencyQuotes: [],
+  agencyOperations: [],
+  agencyClientPayments: [],
+  agencySupplierPayments: [],
+  travelPackages: [],
+  manualFinanceEntries: [],
+  manualFinancePayments: [],
 };
 
 export class StorageCorruptionError extends Error {
@@ -205,6 +237,43 @@ function validateAndNormalizeSchema(candidate: unknown): OdysseyDatabaseSchema {
       candidate.customExpenseCategories,
       'customExpenseCategories'
     ),
+    suppliers: validateRecordArray<Supplier>(candidate.suppliers, 'suppliers'),
+    customSupplierCategories: validateStringArray(
+      candidate.customSupplierCategories,
+      'customSupplierCategories'
+    ),
+    agencyInquiries: validateRecordArray<AgencyInquiry>(
+      candidate.agencyInquiries,
+      'agencyInquiries'
+    ),
+    agencyQuotes: validateRecordArray<AgencyQuote>(
+      candidate.agencyQuotes,
+      'agencyQuotes'
+    ),
+    agencyOperations: validateRecordArray<AgencyOperation>(
+      candidate.agencyOperations,
+      'agencyOperations'
+    ),
+    agencyClientPayments: validateRecordArray<AgencyClientPayment>(
+      candidate.agencyClientPayments,
+      'agencyClientPayments'
+    ),
+    agencySupplierPayments: validateRecordArray<AgencySupplierPayment>(
+      candidate.agencySupplierPayments,
+      'agencySupplierPayments'
+    ),
+    travelPackages: validateRecordArray<TravelPackage>(
+      candidate.travelPackages,
+      'travelPackages'
+    ),
+    manualFinanceEntries: validateRecordArray<ManualFinanceEntry>(
+      candidate.manualFinanceEntries,
+      'manualFinanceEntries'
+    ),
+    manualFinancePayments: validateRecordArray<ManualFinancePayment>(
+      candidate.manualFinancePayments,
+      'manualFinancePayments'
+    ),
   };
 }
 
@@ -279,6 +348,29 @@ function validateReferentialIntegrity(data: OdysseyDatabaseSchema): void {
     if (!excursionIds.has(sp.excursionId) || !supplierExpenseIds.has(sp.expenseId)) {
       throw new Error(
         `Pagamento de fornecedor "${sp.id}" referencia excursão ou despesa inexistente.`
+      );
+    }
+  }
+  const agencyOpIds = new Set((data.agencyOperations ?? []).map((o) => o.id));
+  for (const acp of data.agencyClientPayments ?? []) {
+    if (!agencyOpIds.has(acp.operationId)) {
+      throw new Error(
+        `Pagamento de cliente da Agência "${acp.id}" referencia operação inexistente "${acp.operationId}".`
+      );
+    }
+  }
+  for (const asp of data.agencySupplierPayments ?? []) {
+    if (!agencyOpIds.has(asp.operationId)) {
+      throw new Error(
+        `Pagamento de fornecedor da Agência "${asp.id}" referencia operação inexistente "${asp.operationId}".`
+      );
+    }
+  }
+  const manualEntryIds = new Set((data.manualFinanceEntries ?? []).map((e) => e.id));
+  for (const mfp of data.manualFinancePayments ?? []) {
+    if (!manualEntryIds.has(mfp.entryId)) {
+      throw new Error(
+        `Pagamento financeiro "${mfp.id}" referencia lançamento inexistente "${mfp.entryId}".`
       );
     }
   }
@@ -429,6 +521,9 @@ export class LocalStorageDatabase {
           directPassengers: data.directPassengers.length,
           caravanasTransfers: data.caravanasTransfers.length,
           supplierExpenses: data.supplierExpenses.length,
+          agencyOperations: (data.agencyOperations ?? []).length,
+          travelPackages: (data.travelPackages ?? []).length,
+          manualFinanceEntries: (data.manualFinanceEntries ?? []).length,
         },
       };
     } catch (err) {

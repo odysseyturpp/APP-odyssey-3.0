@@ -62,6 +62,59 @@ export function findDuplicateClientByCPF(
   );
 }
 
+export function normalizeCNPJ(cnpj: string): string {
+  return (cnpj || '').replace(/\D/g, '');
+}
+
+export function formatCNPJ(cnpj: string): string {
+  const digits = normalizeCNPJ(cnpj);
+  if (digits.length !== 14) return cnpj;
+  return `${digits.slice(0, 2)}.${digits.slice(2, 5)}.${digits.slice(5, 8)}/${digits.slice(8, 12)}-${digits.slice(12)}`;
+}
+
+export function isValidCNPJ(cnpj: string): boolean {
+  const digits = normalizeCNPJ(cnpj);
+  if (digits.length !== 14) return false;
+  if (/^(\d)\1{13}$/.test(digits)) return false;
+
+  const weights1 = [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2];
+  let sum = 0;
+  for (let i = 0; i < 12; i++) {
+    sum += Number(digits[i]) * weights1[i];
+  }
+  let rem = sum % 11;
+  const check1 = rem < 2 ? 0 : 11 - rem;
+  if (check1 !== Number(digits[12])) return false;
+
+  const weights2 = [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2];
+  sum = 0;
+  for (let i = 0; i < 13; i++) {
+    sum += Number(digits[i]) * weights2[i];
+  }
+  rem = sum % 11;
+  const check2 = rem < 2 ? 0 : 11 - rem;
+  return check2 === Number(digits[13]);
+}
+
+export function normalizeTaxId(taxId: string): string {
+  return (taxId || '').replace(/\D/g, '');
+}
+
+export function formatTaxId(taxId: string): string {
+  const digits = normalizeTaxId(taxId);
+  if (digits.length === 11) return formatCPF(digits);
+  if (digits.length === 14) return formatCNPJ(digits);
+  return taxId;
+}
+
+export function isValidTaxId(taxId: string): boolean {
+  const digits = normalizeTaxId(taxId);
+  if (!digits) return true;
+  if (digits.length === 11) return isValidCPF(digits);
+  if (digits.length === 14) return isValidCNPJ(digits);
+  return false;
+}
+
 /**
  * Normaliza numero de assento para string com 2 digitos quando numerico (ex: "1" -> "01").
  */

@@ -5,15 +5,17 @@ import {
   CalendarDays,
   ChevronRight,
   Compass,
+  Database,
   Download,
-  LayoutDashboard,
   Menu,
   PanelLeftClose,
   PanelLeftOpen,
+  Plane,
   Plus,
   Search,
+  Settings,
+  Tag,
   Upload,
-  Users,
   Wallet,
   X,
 } from 'lucide-react';
@@ -22,6 +24,9 @@ import {
   defaultExcursionService,
   ExcursionOverviewItem,
 } from '../../services/excursionService';
+import { defaultPackageService, TravelPackageOverview } from '../../services/packageService';
+import { defaultSupplierService } from '../../services/supplierService';
+import { defaultExcursionManagementService } from '../../services/excursionManagementService';
 import { defaultDatabase } from '../../repositories/localStorageDb';
 import { formatDateBR } from '../../domain/dates';
 import { ExcursionStatusLabel, useToast } from '../ui/Feedback';
@@ -41,6 +46,7 @@ interface AppShellProps {
   };
   refreshToken?: number;
   onSearchSelectExcursion?: (excursionId: string) => void;
+  onSearchSelectPackage?: (packageId: string) => void;
   onDataChanged?: () => void;
   onNavigate: (route: AppRoute) => void;
   children: React.ReactNode;
@@ -50,16 +56,13 @@ interface NavItem {
   id: AppRoute;
   label: string;
   icon: React.ComponentType<{ className?: string }>;
-  group: 'operacao' | 'expansao';
-  future?: boolean;
 }
 
 const NAV_ITEMS: NavItem[] = [
-  { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, group: 'operacao' },
-  { id: 'excursoes', label: 'Excursões', icon: Bus, group: 'operacao' },
-  { id: 'clientes', label: 'Clientes', icon: Users, group: 'operacao' },
-  { id: 'pacotes', label: 'Pacotes', icon: Briefcase, group: 'expansao', future: true },
-  { id: 'financeiro', label: 'Financeiro', icon: Wallet, group: 'expansao', future: true },
+  { id: 'excursoes', label: 'Excursões', icon: Bus },
+  { id: 'agencia', label: 'Agência', icon: Plane },
+  { id: 'pacotes', label: 'Pacotes', icon: Briefcase },
+  { id: 'financeiro', label: 'Financeiro', icon: Wallet },
 ];
 
 const OFFICIAL_LOGO_URL = '/assets/aistudio/nome_e_logo_sem_fundo_61d70353.png';
@@ -88,10 +91,7 @@ export const OdysseyLogoMark: React.FC<{ className?: string }> = ({
       strokeWidth="1.8"
       strokeLinecap="round"
     />
-    <path
-      d="M18 7.5L21.5 17.5L18 15.5L14.5 17.5L18 7.5Z"
-      fill="#FFFFFF"
-    />
+    <path d="M18 7.5L21.5 17.5L18 15.5L14.5 17.5L18 7.5Z" fill="#FFFFFF" />
   </svg>
 );
 
@@ -102,6 +102,7 @@ export const AppShell: React.FC<AppShellProps> = ({
   primaryAction,
   refreshToken = 0,
   onSearchSelectExcursion,
+  onSearchSelectPackage,
   onDataChanged,
   onNavigate,
   children,
@@ -116,15 +117,19 @@ export const AppShell: React.FC<AppShellProps> = ({
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchItems, setSearchItems] = useState<ExcursionOverviewItem[]>([]);
+  const [searchPackages, setSearchPackages] = useState<TravelPackageOverview[]>([]);
   const [searchLoading, setSearchLoading] = useState(false);
+
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [customExpenseCats, setCustomExpenseCats] = useState<string[]>([]);
+  const [customSupplierCats, setCustomSupplierCats] = useState<string[]>([]);
+  const [newExpenseCat, setNewExpenseCat] = useState('');
+  const [newSupplierCat, setNewSupplierCat] = useState('');
 
   const isNavActive = (itemId: AppRoute) => {
     if (itemId === 'excursoes' && currentRoute === 'excursao-detalhe') return true;
     return currentRoute === itemId;
   };
-
-  const mainItems = NAV_ITEMS.filter((i) => i.group === 'operacao');
-  const expansionItems = NAV_ITEMS.filter((i) => i.group === 'expansao');
 
   const todayFormatted = useMemo(() => {
     try {
@@ -137,6 +142,11 @@ export const AppShell: React.FC<AppShellProps> = ({
       return '';
     }
   }, []);
+
+  const healthCounts = useMemo(() => {
+    void refreshToken;
+    return defaultDatabase.inspectHealth().counts;
+  }, [refreshToken, settingsOpen]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -155,13 +165,21 @@ export const AppShell: React.FC<AppShellProps> = ({
     if (!searchOpen) return;
     let active = true;
     setSearchLoading(true);
-    defaultExcursionService
-      .listOverviews()
-      .then((list) => {
-        if (active) setSearchItems(list);
+    Promise.all([
+      defaultExcursionService.listOverviews(),
+      defaultPackageService.listPackages({ includeArchived: false }),
+    ])
+      .then(([excs, pkgs]) => {
+        if (active) {
+          setSearchItems(excs);
+          setSearchPackages(pkgs);
+        }
       })
       .catch(() => {
-        if (active) setSearchItems([]);
+        if (active) {
+          setSearchItems([]);
+          setSearchPackages([]);
+        }
       })
       .finally(() => {
         if (active) setSearchLoading(false);
@@ -170,6 +188,25 @@ export const AppShell: React.FC<AppShellProps> = ({
       active = false;
     };
   }, [searchOpen, refreshToken]);
+
+  useEffect(() => {
+    if (!settingsOpen) return;
+    let active = true;
+    Promise.all([
+      defaultExcursionManagementService.listExpenseCategories(),
+      defaultSupplierService.listCategories(),
+    ])
+      .then(([expCats, supCats]) => {
+        if (active) {
+          setCustomExpenseCats(expCats);
+          setCustomSupplierCats(supCats);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [settingsOpen, refreshToken]);
 
   const handleExportBackup = () => {
     try {
@@ -204,7 +241,7 @@ export const AppShell: React.FC<AppShellProps> = ({
       showToast(
         'success',
         'Backup restaurado',
-        `${restored.excursions.length} excursão(ões) e ${restored.clients.length} cliente(s) importados.`
+        `${restored.excursions.length} excursão(ões), ${(restored.travelPackages ?? []).length} pacote(s) e ${restored.clients.length} cliente(s) carregados.`
       );
     } catch (err) {
       showToast(
@@ -215,9 +252,31 @@ export const AppShell: React.FC<AppShellProps> = ({
     }
   };
 
-  const filteredSearch = useMemo(() => {
+  const handleAddExpenseCategory = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = newExpenseCat.trim();
+    if (!clean) return;
+    const next = await defaultExcursionManagementService.addCustomExpenseCategory(clean);
+    setCustomExpenseCats(next);
+    setNewExpenseCat('');
+    onDataChanged?.();
+    showToast('success', 'Categoria adicionada', clean);
+  };
+
+  const handleAddSupplierCategory = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = newSupplierCat.trim();
+    if (!clean) return;
+    const next = await defaultSupplierService.addCustomCategory(clean);
+    setCustomSupplierCats(next);
+    setNewSupplierCat('');
+    onDataChanged?.();
+    showToast('success', 'Categoria de fornecedor adicionada', clean);
+  };
+
+  const filteredExcursions = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    if (!q) return searchItems.slice(0, 8);
+    if (!q) return searchItems.slice(0, 6);
     return searchItems
       .filter((item) => {
         const exc = item.excursion;
@@ -230,8 +289,23 @@ export const AppShell: React.FC<AppShellProps> = ({
           (exc.originCity || '').toLowerCase().includes(q)
         );
       })
-      .slice(0, 12);
+      .slice(0, 8);
   }, [searchItems, searchQuery]);
+
+  const filteredPackages = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return searchPackages.slice(0, 4);
+    return searchPackages
+      .filter((item) => {
+        const pkg = item.pkg;
+        return (
+          pkg.title.toLowerCase().includes(q) ||
+          pkg.destination.toLowerCase().includes(q) ||
+          pkg.code.toLowerCase().includes(q)
+        );
+      })
+      .slice(0, 6);
+  }, [searchPackages, searchQuery]);
 
   const handleNavClick = (route: AppRoute) => {
     onNavigate(route);
@@ -251,7 +325,6 @@ export const AppShell: React.FC<AppShellProps> = ({
       >
         <Icon className="shrink-0" />
         <span className="nav-text truncate">{item.label}</span>
-        {item.future && <span className="nav-badge">Em breve</span>}
       </button>
     );
   };
@@ -272,13 +345,13 @@ export const AppShell: React.FC<AppShellProps> = ({
       {/* Fixed Glass Sidebar */}
       <aside className="sidebar" aria-label="Navegação lateral">
         <a
-          href="#dashboard"
+          href="#excursoes"
           onClick={(e) => {
             e.preventDefault();
-            handleNavClick('dashboard');
+            handleNavClick('excursoes');
           }}
           className="brand"
-          aria-label="Odyssey Tur — Ir para o Dashboard"
+          aria-label="Odyssey Tur — Ir para Excursões"
         >
           <div className="brand-full">
             {!logoFailed ? (
@@ -313,11 +386,8 @@ export const AppShell: React.FC<AppShellProps> = ({
         </a>
 
         <nav className="sidebar-nav" aria-label="Menu principal">
-          <div className="nav-label">Principal</div>
-          {mainItems.map(renderNavLink)}
-
-          <div className="nav-label">Expansão</div>
-          {expansionItems.map(renderNavLink)}
+          <div className="nav-label">Gestão Odyssey</div>
+          {NAV_ITEMS.map(renderNavLink)}
         </nav>
 
         <div className="sidebar-footer">
@@ -325,37 +395,47 @@ export const AppShell: React.FC<AppShellProps> = ({
             <Compass className="w-4 h-4" />
             <div>
               <span className="font-medium text-slate-200 block">Odyssey Tur</span>
-              <small>Dados locais neste navegador</small>
+              <small>Persistência local (navegador)</small>
             </div>
           </div>
 
           {!collapsed && (
-            <div className="mt-2.5 flex items-center gap-1.5">
+            <div className="mt-2.5 space-y-1.5">
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={handleExportBackup}
+                  className="flex-1 inline-flex items-center justify-center gap-1.5 h-7 px-2 rounded-md border border-white/10 bg-white/[0.04] text-[11px] font-medium text-slate-300 hover:text-white hover:bg-white/[0.08] transition-colors"
+                  title="Baixar cópia de segurança em JSON"
+                >
+                  <Download className="w-3 h-3 text-sky-400" />
+                  Backup
+                </button>
+                <button
+                  type="button"
+                  onClick={() => backupFileInputRef.current?.click()}
+                  className="flex-1 inline-flex items-center justify-center gap-1.5 h-7 px-2 rounded-md border border-white/10 bg-white/[0.04] text-[11px] font-medium text-slate-300 hover:text-white hover:bg-white/[0.08] transition-colors"
+                  title="Restaurar dados a partir de arquivo JSON"
+                >
+                  <Upload className="w-3 h-3 text-emerald-400" />
+                  Restaurar
+                </button>
+                <input
+                  ref={backupFileInputRef}
+                  type="file"
+                  accept=".json,application/json"
+                  onChange={handleImportBackupFile}
+                  className="hidden"
+                />
+              </div>
               <button
                 type="button"
-                onClick={handleExportBackup}
-                className="flex-1 inline-flex items-center justify-center gap-1.5 h-7 px-2 rounded-md border border-white/10 bg-white/[0.04] text-[11px] font-medium text-slate-300 hover:text-white hover:bg-white/[0.08] transition-colors"
-                title="Baixar cópia de segurança em JSON"
+                onClick={() => setSettingsOpen(true)}
+                className="w-full inline-flex items-center justify-center gap-1.5 h-7 px-2 rounded-md border border-white/10 bg-white/[0.03] text-[11px] font-medium text-slate-300 hover:text-white hover:bg-white/[0.07] transition-colors"
               >
-                <Download className="w-3 h-3 text-sky-400" />
-                Backup
+                <Settings className="w-3 h-3 text-slate-400" />
+                Configurações e categorias
               </button>
-              <button
-                type="button"
-                onClick={() => backupFileInputRef.current?.click()}
-                className="flex-1 inline-flex items-center justify-center gap-1.5 h-7 px-2 rounded-md border border-white/10 bg-white/[0.04] text-[11px] font-medium text-slate-300 hover:text-white hover:bg-white/[0.08] transition-colors"
-                title="Restaurar dados a partir de arquivo JSON"
-              >
-                <Upload className="w-3 h-3 text-emerald-400" />
-                Restaurar
-              </button>
-              <input
-                ref={backupFileInputRef}
-                type="file"
-                accept=".json,application/json"
-                onChange={handleImportBackupFile}
-                className="hidden"
-              />
             </div>
           )}
 
@@ -436,11 +516,21 @@ export const AppShell: React.FC<AppShellProps> = ({
               type="button"
               onClick={() => setSearchOpen(true)}
               className="search-trigger"
-              aria-label="Busca rápida de excursões"
+              aria-label="Busca rápida"
             >
               <Search className="w-3.5 h-3.5 shrink-0" />
-              <span>Buscar excursões...</span>
+              <span>Buscar excursões e pacotes...</span>
               <kbd>Ctrl K</kbd>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setSettingsOpen(true)}
+              className="sm:hidden min-w-10 min-h-10 inline-flex items-center justify-center rounded-lg border border-white/10 bg-white/[0.04] text-slate-300 hover:text-white"
+              aria-label="Configurações e backup"
+              title="Configurações e backup"
+            >
+              <Settings className="w-4 h-4" />
             </button>
 
             {todayFormatted && (
@@ -459,7 +549,7 @@ export const AppShell: React.FC<AppShellProps> = ({
               >
                 <Plus className="w-4 h-4 shrink-0" />
                 <span className="hidden sm:inline">{primaryAction.label}</span>
-                <span className="sm:hidden">Nova</span>
+                <span className="sm:hidden">Novo</span>
               </button>
             )}
           </div>
@@ -468,7 +558,7 @@ export const AppShell: React.FC<AppShellProps> = ({
         <main className="page-content">{children}</main>
       </div>
 
-      {/* Mobile Bottom Navigation */}
+      {/* Mobile Bottom Navigation (estritamente 4 áreas principais) */}
       <nav className="mobile-bottom-nav" aria-label="Navegação mobile">
         {NAV_ITEMS.map((item) => {
           const Icon = item.icon;
@@ -494,7 +584,7 @@ export const AppShell: React.FC<AppShellProps> = ({
           onClick={() => setSearchOpen(false)}
           role="dialog"
           aria-modal="true"
-          aria-label="Busca rápida de excursões"
+          aria-label="Busca rápida"
         >
           <div
             className="glass-modal rounded-2xl w-full max-w-xl max-h-[85dvh] flex flex-col p-4 sm:p-5 space-y-4 overflow-hidden"
@@ -503,10 +593,10 @@ export const AppShell: React.FC<AppShellProps> = ({
             <div className="flex items-center justify-between gap-3 shrink-0">
               <div>
                 <h2 className="font-display text-sm font-semibold text-white">
-                  Busca rápida de excursões
+                  Busca rápida
                 </h2>
                 <p className="text-xs text-slate-400 mt-0.5">
-                  Pesquise por nome da viagem, destino ou cidade de origem.
+                  Pesquise excursões e pacotes cadastrados por nome, código ou destino.
                 </p>
               </div>
               <button
@@ -526,62 +616,257 @@ export const AppShell: React.FC<AppShellProps> = ({
                 autoFocus
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Digite o nome ou destino..."
+                placeholder="Digite o nome, código ou destino..."
                 className="search-input pl-10"
               />
             </div>
 
             {searchLoading ? (
               <div className="py-8 text-center text-xs text-slate-400">
-                Carregando excursões...
+                Carregando registros...
               </div>
-            ) : filteredSearch.length === 0 ? (
+            ) : filteredExcursions.length === 0 && filteredPackages.length === 0 ? (
               <div className="py-8 text-center text-xs text-slate-400">
-                Nenhuma excursão encontrada para "{searchQuery}".
+                Nenhuma excursão ou pacote encontrado para "{searchQuery}".
               </div>
             ) : (
-              <div className="search-results">
-                {filteredSearch.map((item) => {
-                  const dest = item.excursion.primaryDestination
-                    ? `${item.excursion.primaryDestination.city}${
-                        item.excursion.primaryDestination.state
-                          ? `/${item.excursion.primaryDestination.state}`
-                          : ''
-                      }`
-                    : 'Destino a definir';
-                  return (
-                    <button
-                      key={item.excursion.id}
-                      type="button"
-                      onClick={() => {
-                        setSearchOpen(false);
-                        setSearchQuery('');
-                        if (onSearchSelectExcursion) {
-                          onSearchSelectExcursion(item.excursion.id);
-                        } else {
-                          onNavigate('excursoes');
-                        }
-                      }}
-                    >
-                      <Bus className="w-4 h-4 text-sky-400 shrink-0" />
-                      <span>
-                        <strong className="font-medium text-white block truncate">
-                          {item.excursion.name}
-                        </strong>
-                        <small>
-                          {dest} • Saída {formatDateBR(item.excursion.departureDate)} •{' '}
-                          {item.occupancy.confirmedSeatsCount +
-                            item.occupancy.pendingSeatsCount}
-                          /{item.occupancy.operationalCapacity} vagas
-                        </small>
-                      </span>
-                      <ExcursionStatusLabel status={item.computedStatus} />
-                      <ChevronRight className="w-4 h-4 text-slate-500 shrink-0" />
-                    </button>
-                  );
-                })}
+              <div className="search-results space-y-3">
+                {filteredExcursions.length > 0 && (
+                  <div className="space-y-1">
+                    <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 px-1">
+                      Excursões
+                    </p>
+                    {filteredExcursions.map((item) => {
+                      const dest = item.excursion.primaryDestination
+                        ? `${item.excursion.primaryDestination.city}${
+                            item.excursion.primaryDestination.state
+                              ? `/${item.excursion.primaryDestination.state}`
+                              : ''
+                          }`
+                        : 'Destino a definir';
+                      return (
+                        <button
+                          key={item.excursion.id}
+                          type="button"
+                          onClick={() => {
+                            setSearchOpen(false);
+                            setSearchQuery('');
+                            if (onSearchSelectExcursion) {
+                              onSearchSelectExcursion(item.excursion.id);
+                            } else {
+                              onNavigate('excursoes');
+                            }
+                          }}
+                        >
+                          <Bus className="w-4 h-4 text-sky-400 shrink-0" />
+                          <span>
+                            <strong className="font-medium text-white block truncate">
+                              {item.excursion.name}
+                            </strong>
+                            <small>
+                              {dest} • Saída {formatDateBR(item.excursion.departureDate)} •{' '}
+                              {item.closing.activeDirectPassengersCount} pax direto(s)
+                            </small>
+                          </span>
+                          <ExcursionStatusLabel status={item.computedStatus} />
+                          <ChevronRight className="w-4 h-4 text-slate-500 shrink-0" />
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {filteredPackages.length > 0 && (
+                  <div className="space-y-1">
+                    <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 px-1">
+                      Pacotes
+                    </p>
+                    {filteredPackages.map((item) => (
+                      <button
+                        key={item.pkg.id}
+                        type="button"
+                        onClick={() => {
+                          setSearchOpen(false);
+                          setSearchQuery('');
+                          if (onSearchSelectPackage) {
+                            onSearchSelectPackage(item.pkg.id);
+                          } else {
+                            onNavigate('pacotes');
+                          }
+                        }}
+                      >
+                        <Briefcase className="w-4 h-4 text-emerald-400 shrink-0" />
+                        <span>
+                          <strong className="font-medium text-white block truncate">
+                            {item.pkg.code} · {item.pkg.title}
+                          </strong>
+                          <small>
+                            {item.pkg.destination} • {item.pkg.durationDays}d/{item.pkg.nightsCount}n
+                          </small>
+                        </span>
+                        <ChevronRight className="w-4 h-4 text-slate-500 shrink-0" />
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* Modal Secundário de Configurações, Backup e Categorias */}
+      {settingsOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 backdrop-blur-sm p-3 sm:p-4"
+          onClick={() => setSettingsOpen(false)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Configurações e backup"
+        >
+          <div
+            className="glass-modal rounded-2xl w-full max-w-xl max-h-[88dvh] flex flex-col overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-3 px-5 py-4 border-b border-white/10">
+              <div>
+                <h2 className="font-display text-base font-semibold text-white flex items-center gap-2">
+                  <Settings className="w-4 h-4 text-sky-400" />
+                  Configurações e Backup Local
+                </h2>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  Os dados ficam armazenados localmente neste navegador. Exporte backups .json regularmente.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSettingsOpen(false)}
+                className="w-8 h-8 inline-flex items-center justify-center rounded-lg text-slate-400 hover:text-white hover:bg-white/10"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 overflow-y-auto space-y-5 text-xs">
+              <div className="rounded-xl border border-white/10 bg-white/[0.03] p-4 space-y-3">
+                <div className="flex items-center gap-2 font-semibold text-white">
+                  <Database className="w-4 h-4 text-sky-400" />
+                  Resumo do armazenamento local
+                </div>
+                {healthCounts && (
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-[11px]">
+                    <div className="rounded-lg bg-white/[0.03] px-3 py-2 border border-white/5">
+                      <span className="text-slate-400 block">Excursões</span>
+                      <strong className="text-white font-mono">{healthCounts.excursions}</strong>
+                    </div>
+                    <div className="rounded-lg bg-white/[0.03] px-3 py-2 border border-white/5">
+                      <span className="text-slate-400 block">Clientes</span>
+                      <strong className="text-white font-mono">{healthCounts.clients}</strong>
+                    </div>
+                    <div className="rounded-lg bg-white/[0.03] px-3 py-2 border border-white/5">
+                      <span className="text-slate-400 block">Operações Agência</span>
+                      <strong className="text-white font-mono">
+                        {healthCounts.agencyOperations ?? 0}
+                      </strong>
+                    </div>
+                    <div className="rounded-lg bg-white/[0.03] px-3 py-2 border border-white/5">
+                      <span className="text-slate-400 block">Pacotes</span>
+                      <strong className="text-white font-mono">
+                        {healthCounts.travelPackages ?? 0}
+                      </strong>
+                    </div>
+                    <div className="rounded-lg bg-white/[0.03] px-3 py-2 border border-white/5">
+                      <span className="text-slate-400 block">Lanç. Financeiros</span>
+                      <strong className="text-white font-mono">
+                        {healthCounts.manualFinanceEntries ?? 0}
+                      </strong>
+                    </div>
+                    <div className="rounded-lg bg-white/[0.03] px-3 py-2 border border-white/5">
+                      <span className="text-slate-400 block">Despesas Excursões</span>
+                      <strong className="text-white font-mono">
+                        {healthCounts.supplierExpenses}
+                      </strong>
+                    </div>
+                  </div>
+                )}
+                <div className="flex flex-wrap gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={handleExportBackup}
+                    className="odyssey-btn-primary h-9 px-3.5 text-xs"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    Exportar backup (.json)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => backupFileInputRef.current?.click()}
+                    className="odyssey-btn-outline h-9 px-3.5 text-xs"
+                  >
+                    <Upload className="w-3.5 h-3.5 text-emerald-400" />
+                    Importar backup (.json)
+                  </button>
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-white/10 bg-white/[0.03] p-4 space-y-3">
+                <div className="flex items-center gap-2 font-semibold text-white">
+                  <Tag className="w-4 h-4 text-sky-400" />
+                  Categorias de custos das excursões
+                </div>
+                <form onSubmit={handleAddExpenseCategory} className="flex gap-2">
+                  <input
+                    type="text"
+                    value={newExpenseCat}
+                    onChange={(e) => setNewExpenseCat(e.target.value)}
+                    placeholder="Nova categoria de despesa..."
+                    className="odyssey-input flex-1"
+                  />
+                  <button type="submit" className="odyssey-btn-outline h-10 px-3 text-xs">
+                    Adicionar
+                  </button>
+                </form>
+                <div className="flex flex-wrap gap-1.5">
+                  {customExpenseCats.map((cat) => (
+                    <span
+                      key={cat}
+                      className="px-2.5 py-1 rounded-md bg-white/[0.05] border border-white/10 text-slate-200 text-[11px]"
+                    >
+                      {cat}
+                    </span>
+                  ))}
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-white/10 bg-white/[0.03] p-4 space-y-3">
+                <div className="flex items-center gap-2 font-semibold text-white">
+                  <Tag className="w-4 h-4 text-emerald-400" />
+                  Categorias de fornecedores
+                </div>
+                <form onSubmit={handleAddSupplierCategory} className="flex gap-2">
+                  <input
+                    type="text"
+                    value={newSupplierCat}
+                    onChange={(e) => setNewSupplierCat(e.target.value)}
+                    placeholder="Nova categoria de fornecedor..."
+                    className="odyssey-input flex-1"
+                  />
+                  <button type="submit" className="odyssey-btn-outline h-10 px-3 text-xs">
+                    Adicionar
+                  </button>
+                </form>
+                <div className="flex flex-wrap gap-1.5">
+                  {customSupplierCats.map((cat) => (
+                    <span
+                      key={cat}
+                      className="px-2.5 py-1 rounded-md bg-white/[0.05] border border-white/10 text-slate-200 text-[11px]"
+                    >
+                      {cat}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            </div>
           </div>
         </div>
       )}

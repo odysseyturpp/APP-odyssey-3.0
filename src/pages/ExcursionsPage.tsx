@@ -1,11 +1,15 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowUpRight,
   Bus,
   Calendar as CalendarIcon,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Clock,
   ExternalLink,
+  Info,
   LayoutGrid,
   List,
   MapPin,
@@ -18,6 +22,7 @@ import {
   Wallet,
 } from 'lucide-react';
 import {
+  DashboardSnapshot,
   defaultExcursionService,
   ExcursionOverviewItem,
 } from '../services/excursionService';
@@ -50,6 +55,8 @@ export const ExcursionsPage: React.FC<ExcursionsPageProps> = ({
   onNewExcursion,
 }) => {
   const [items, setItems] = useState<ExcursionOverviewItem[]>([]);
+  const [snapshot, setSnapshot] = useState<DashboardSnapshot | null>(null);
+  const [showAlertsPanel, setShowAlertsPanel] = useState(false);
   const [loading, setLoading] = useState(true);
   const [viewMode, setViewMode] = useState<'cartoes' | 'tabela' | 'calendario'>(
     'cartoes'
@@ -67,17 +74,21 @@ export const ExcursionsPage: React.FC<ExcursionsPageProps> = ({
   useEffect(() => {
     let active = true;
     setLoading(true);
-    defaultExcursionService
-      .listOverviews()
-      .then((data) => {
+    Promise.all([
+      defaultExcursionService.listOverviews(),
+      defaultExcursionService.getDashboardSnapshot(),
+    ])
+      .then(([data, dash]) => {
         if (active) {
           setItems(data);
+          setSnapshot(dash);
           setLoading(false);
         }
       })
       .catch(() => {
         if (active) {
           setItems([]);
+          setSnapshot(null);
           setLoading(false);
         }
       });
@@ -293,6 +304,124 @@ export const ExcursionsPage: React.FC<ExcursionsPageProps> = ({
           <div className="metric-caption">A pagar a fornecedores</div>
         </div>
       </section>
+
+      {/* Radar Operacional e Alertas (consolidado do painel principal) */}
+      {snapshot && (snapshot.alerts.length > 0 || snapshot.upcomingExcursions.length > 0) && (
+        <section className="content-band py-3.5 px-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5 text-xs">
+              {snapshot.alerts.length > 0 ? (
+                <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
+              ) : (
+                <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+              )}
+              <span className="font-semibold text-white">
+                {snapshot.alerts.length > 0
+                  ? `${snapshot.alerts.length} alerta(s) operacional(is) nas excursões`
+                  : 'Operação de excursões em dia'}
+              </span>
+              {snapshot.upcomingExcursions.length > 0 && (
+                <span className="text-slate-400 hidden sm:inline">
+                  · Próxima saída: {snapshot.upcomingExcursions[0].excursion.name} (
+                  {formatDateBR(snapshot.upcomingExcursions[0].excursion.departureDate)})
+                </span>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setShowAlertsPanel((v) => !v)}
+              className="odyssey-btn-outline h-8 px-3 text-xs"
+            >
+              {showAlertsPanel ? (
+                <>
+                  Ocultar alertas
+                  <ChevronUp className="w-3.5 h-3.5" />
+                </>
+              ) : (
+                <>
+                  Ver alertas e próximas ({snapshot.alerts.length})
+                  <ChevronDown className="w-3.5 h-3.5" />
+                </>
+              )}
+            </button>
+          </div>
+
+          {showAlertsPanel && (
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 pt-2 border-t border-white/10">
+              <div className="space-y-1.5">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                  Pendências e vencimentos
+                </p>
+                {snapshot.alerts.length === 0 ? (
+                  <p className="text-xs text-slate-400 py-2">
+                    Nenhum alerta operacional ou vencimento crítico no momento.
+                  </p>
+                ) : (
+                  <div className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
+                    {snapshot.alerts.map((alert) => (
+                      <button
+                        key={alert.id}
+                        type="button"
+                        onClick={() => onOpenExcursion(alert.excursionId)}
+                        className="w-full text-left rounded-xl border border-white/10 bg-white/[0.03] hover:bg-white/[0.06] px-3 py-2 flex items-start gap-2.5 transition-colors"
+                      >
+                        {alert.severity === 'danger' ? (
+                          <AlertTriangle className="w-3.5 h-3.5 text-red-400 shrink-0 mt-0.5" />
+                        ) : alert.severity === 'warning' ? (
+                          <Clock className="w-3.5 h-3.5 text-amber-400 shrink-0 mt-0.5" />
+                        ) : (
+                          <Info className="w-3.5 h-3.5 text-sky-400 shrink-0 mt-0.5" />
+                        )}
+                        <div className="min-w-0">
+                          <p className="text-xs font-semibold text-white truncate">
+                            {alert.excursionName} — {alert.title}
+                          </p>
+                          <p className="text-[11px] text-slate-400">{alert.description}</p>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="space-y-1.5">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                  Próximas saídas programadas
+                </p>
+                {snapshot.upcomingExcursions.length === 0 ? (
+                  <p className="text-xs text-slate-400 py-2">
+                    Nenhuma saída futura cadastrada.
+                  </p>
+                ) : (
+                  <div className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
+                    {snapshot.upcomingExcursions.slice(0, 5).map((up) => (
+                      <button
+                        key={up.excursion.id}
+                        type="button"
+                        onClick={() => onOpenExcursion(up.excursion.id)}
+                        className="w-full text-left rounded-xl border border-white/10 bg-white/[0.03] hover:bg-white/[0.06] px-3 py-2 flex items-center justify-between gap-2 transition-colors"
+                      >
+                        <div className="min-w-0">
+                          <p className="text-xs font-semibold text-white truncate">
+                            {up.excursion.name}
+                          </p>
+                          <p className="text-[11px] text-slate-400 font-mono">
+                            Saída {formatDateBR(up.excursion.departureDate)} ·{' '}
+                            {up.excursion.departureTime} ·{' '}
+                            {up.closing.activeDirectPassengersCount} pax direto(s)
+                          </p>
+                        </div>
+                        <ExcursionLifecycleBadge status={up.lifecycleStatus} />
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+        </section>
+      )}
 
       {/* Barra de Busca, Visualização e Filtros */}
       <section className="content-band space-y-4">

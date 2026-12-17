@@ -1,25 +1,38 @@
 import {
+  AgencyClientPayment,
+  AgencyInquiry,
+  AgencyOperation,
+  AgencyQuote,
+  AgencySupplierPayment,
   CaravanasTransfer,
   Client,
   CostItem,
   DirectPassenger,
   DirectPassengerPayment,
   Excursion,
+  ManualFinanceEntry,
+  ManualFinancePayment,
   Participant,
   PaymentTransaction,
   Reservation,
+  Supplier,
   SupplierExpense,
   SupplierPayment,
+  TravelPackage,
 } from '../types/domain';
 import {
+  IAgencyRepository,
   ICaravanasTransferRepository,
   IClientRepository,
   ICostRepository,
   IDirectPassengerRepository,
   IExcursionRepository,
+  IFinanceRepository,
+  IPackageRepository,
   IPaymentRepository,
   IReservationRepository,
   ISupplierExpenseRepository,
+  ISupplierRepository,
   RepositoryContainer,
 } from './interfaces';
 import { defaultDatabase, LocalStorageDatabase } from './localStorageDb';
@@ -320,6 +333,209 @@ export function createLocalRepositories(
     },
   };
 
+  const agency: IAgencyRepository = {
+    async getAllInquiries() {
+      return db.read().agencyInquiries ?? [];
+    },
+    async getInquiryById(id: string) {
+      return (db.read().agencyInquiries ?? []).find((i) => i.id === id) ?? null;
+    },
+    async saveInquiry(inquiry: AgencyInquiry) {
+      db.update((state) => ({
+        ...state,
+        agencyInquiries: upsertById(state.agencyInquiries ?? [], inquiry),
+      }));
+      return inquiry;
+    },
+    async deleteInquiry(id: string) {
+      db.update((state) => ({
+        ...state,
+        agencyInquiries: (state.agencyInquiries ?? []).filter((i) => i.id !== id),
+      }));
+    },
+    async getAllQuotes() {
+      return db.read().agencyQuotes ?? [];
+    },
+    async getQuoteById(id: string) {
+      return (db.read().agencyQuotes ?? []).find((q) => q.id === id) ?? null;
+    },
+    async saveQuote(quote: AgencyQuote) {
+      db.update((state) => ({
+        ...state,
+        agencyQuotes: upsertById(state.agencyQuotes ?? [], quote),
+      }));
+      return quote;
+    },
+    async deleteQuote(id: string) {
+      db.update((state) => ({
+        ...state,
+        agencyQuotes: (state.agencyQuotes ?? []).filter((q) => q.id !== id),
+      }));
+    },
+    async getAllOperations() {
+      return db.read().agencyOperations ?? [];
+    },
+    async getOperationById(id: string) {
+      return (db.read().agencyOperations ?? []).find((o) => o.id === id) ?? null;
+    },
+    async saveOperation(operation: AgencyOperation) {
+      db.update((state) => ({
+        ...state,
+        agencyOperations: upsertById(state.agencyOperations ?? [], operation),
+      }));
+      return operation;
+    },
+    async deleteOperation(id: string) {
+      db.update((state) => ({
+        ...state,
+        agencyOperations: (state.agencyOperations ?? []).filter((o) => o.id !== id),
+        agencyClientPayments: (state.agencyClientPayments ?? []).filter(
+          (p) => p.operationId !== id
+        ),
+        agencySupplierPayments: (state.agencySupplierPayments ?? []).filter(
+          (p) => p.operationId !== id
+        ),
+      }));
+    },
+    async getAllClientPayments() {
+      return db.read().agencyClientPayments ?? [];
+    },
+    async getClientPaymentsByOperationId(operationId: string) {
+      return (db.read().agencyClientPayments ?? []).filter(
+        (p) => p.operationId === operationId
+      );
+    },
+    async appendClientPayment(payment: AgencyClientPayment) {
+      db.update((state) => ({
+        ...state,
+        agencyClientPayments: [...(state.agencyClientPayments ?? []), payment],
+      }));
+      return payment;
+    },
+    async getAllSupplierPayments() {
+      return db.read().agencySupplierPayments ?? [];
+    },
+    async getSupplierPaymentsByOperationId(operationId: string) {
+      return (db.read().agencySupplierPayments ?? []).filter(
+        (p) => p.operationId === operationId
+      );
+    },
+    async appendSupplierPayment(payment: AgencySupplierPayment) {
+      db.update((state) => ({
+        ...state,
+        agencySupplierPayments: [...(state.agencySupplierPayments ?? []), payment],
+      }));
+      return payment;
+    },
+  };
+
+  const suppliers: ISupplierRepository = {
+    async getAll() {
+      return db.read().suppliers ?? [];
+    },
+    async getById(id: string) {
+      return (db.read().suppliers ?? []).find((s) => s.id === id) ?? null;
+    },
+    async save(supplier: Supplier) {
+      db.update((state) => ({
+        ...state,
+        suppliers: upsertById(state.suppliers ?? [], supplier),
+      }));
+      return supplier;
+    },
+    async delete(id: string) {
+      db.update((state) => ({
+        ...state,
+        suppliers: (state.suppliers ?? []).filter((s) => s.id !== id),
+      }));
+    },
+    async getCustomCategories() {
+      return db.read().customSupplierCategories ?? [];
+    },
+    async addCustomCategory(category: string) {
+      const clean = category.trim();
+      if (!clean) return db.read().customSupplierCategories ?? [];
+      const updated = db.update((state) => {
+        const current = state.customSupplierCategories ?? [];
+        const exists = current.some(
+          (c) => c.toLowerCase() === clean.toLowerCase()
+        );
+        if (exists) return state;
+        return {
+          ...state,
+          customSupplierCategories: [...current, clean],
+        };
+      });
+      return updated.customSupplierCategories ?? [];
+    },
+  };
+
+  const packages: IPackageRepository = {
+    async getAll() {
+      return db.read().travelPackages ?? [];
+    },
+    async getById(id: string) {
+      return (db.read().travelPackages ?? []).find((p) => p.id === id) ?? null;
+    },
+    async save(pkg: TravelPackage) {
+      db.update((state) => ({
+        ...state,
+        travelPackages: upsertById(state.travelPackages ?? [], pkg),
+      }));
+      return pkg;
+    },
+    async delete(id: string) {
+      db.update((state) => ({
+        ...state,
+        travelPackages: (state.travelPackages ?? []).filter((p) => p.id !== id),
+      }));
+    },
+  };
+
+  const finance: IFinanceRepository = {
+    async getAllEntries() {
+      return db.read().manualFinanceEntries ?? [];
+    },
+    async getEntryById(id: string) {
+      return (db.read().manualFinanceEntries ?? []).find((e) => e.id === id) ?? null;
+    },
+    async saveEntry(entry: ManualFinanceEntry) {
+      db.update((state) => ({
+        ...state,
+        manualFinanceEntries: upsertById(state.manualFinanceEntries ?? [], entry),
+      }));
+      return entry;
+    },
+    async deleteEntry(id: string) {
+      db.update((state) => ({
+        ...state,
+        manualFinanceEntries: (state.manualFinanceEntries ?? []).filter((e) => e.id !== id),
+        manualFinancePayments: (state.manualFinancePayments ?? []).filter(
+          (p) => p.entryId !== id
+        ),
+      }));
+    },
+    async getAllPayments() {
+      return db.read().manualFinancePayments ?? [];
+    },
+    async getPaymentsByEntryId(entryId: string) {
+      return (db.read().manualFinancePayments ?? []).filter((p) => p.entryId === entryId);
+    },
+    async appendPayment(payment: ManualFinancePayment) {
+      db.update((state) => ({
+        ...state,
+        manualFinancePayments: [...(state.manualFinancePayments ?? []), payment],
+      }));
+      return payment;
+    },
+    async deletePayment(id: string) {
+      db.update((state) => ({
+        ...state,
+        manualFinancePayments: (state.manualFinancePayments ?? []).filter((p) => p.id !== id),
+      }));
+    },
+  };
+
   const container: RepositoryContainer = {
     excursions,
     costs,
@@ -329,6 +545,10 @@ export function createLocalRepositories(
     directPassengers,
     caravanasTransfers,
     supplierExpenses,
+    suppliers,
+    agency,
+    packages,
+    finance,
     async runAtomic<T>(operation: (repos: RepositoryContainer) => Promise<T>): Promise<T> {
       return db.runInTransaction(() => operation(container));
     },

@@ -1,9 +1,8 @@
 export type AppRoute =
-  | 'dashboard'
   | 'excursoes'
   | 'excursao-detalhe'
+  | 'agencia'
   | 'pacotes'
-  | 'clientes'
   | 'financeiro';
 
 export type ExcursionModality = 'bate_e_volta' | 'pernoite';
@@ -78,6 +77,7 @@ export interface LodgingInfo {
 
 export interface TransportInfo {
   type: TransportType;
+  supplierId?: string;
   supplier: string;
   vehicleId: string;
   totalCapacity: number;
@@ -226,6 +226,15 @@ export interface CostItem {
   updatedAt: string;
 }
 
+export type AgencyLeadOrigin =
+  | 'whatsapp'
+  | 'instagram'
+  | 'facebook'
+  | 'site'
+  | 'indicacao'
+  | 'presencial'
+  | 'outros';
+
 export interface Client {
   id: string;
   fullName: string;
@@ -234,7 +243,17 @@ export interface Client {
   phone: string;
   whatsapp: string;
   email: string;
+  city?: string;
+  state?: string;
   notes: string;
+  /** Campos comerciais de CRM (opcionais para total retrocompatibilidade com Excursões) */
+  origin?: AgencyLeadOrigin;
+  assignedTo?: string;
+  travelPreferences?: string;
+  interestedDestinations?: string;
+  interestedProducts?: AgencyProductType[];
+  firstContactDate?: string;
+  commercialNotes?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -485,6 +504,7 @@ export type SupplierPaymentMethod =
 export interface SupplierExpense {
   id: string;
   excursionId: string;
+  supplierId?: string;
   supplierName: string;
   description: string;
   category: string;
@@ -565,3 +585,661 @@ export interface ExcursionClosingSummary {
   archivedDirectPassengersCount?: number;
   archivedDirectPaymentsCents?: number;
 }
+
+/* ==========================================================================
+   Módulo Agência — Gestão Comercial Completa em Uma Única Aba
+   ========================================================================== */
+
+export type AgencyProductType =
+  | 'aereo'
+  | 'hospedagem'
+  | 'pacote'
+  | 'ingresso'
+  | 'transfer'
+  | 'seguro'
+  | 'chip'
+  | 'cruzeiro'
+  | 'outro';
+
+export type AgencyOperationStatus =
+  | 'nova_solicitacao'
+  | 'em_cotacao'
+  | 'cotacao_enviada'
+  | 'aguardando_cliente'
+  | 'aprovada'
+  | 'venda_aprovada'
+  | 'reserva_solicitada'
+  | 'aguardando_confirmacao'
+  | 'confirmada'
+  | 'confirmada_emitida'
+  | 'emitida'
+  | 'finalizada'
+  | 'perdida'
+  | 'cancelada';
+
+export type AgencyFunnelStage =
+  | 'novo_contato'
+  | 'em_atendimento'
+  | 'levantamento'
+  | 'em_cotacao'
+  | 'cotacao_enviada'
+  | 'aguardando_cliente'
+  | 'negociacao'
+  | 'venda_aprovada'
+  | 'perdida';
+
+export type AgencyFollowUpStatus = 'pendente' | 'concluido';
+
+export interface AgencyFollowUp {
+  id: string;
+  date: string;
+  time?: string;
+  reason: string;
+  assignedTo?: string;
+  notes?: string;
+  status: AgencyFollowUpStatus;
+  createdAt: string;
+  completedAt?: string;
+}
+
+export type AgencyQuoteStatus =
+  | 'em_elaboracao'
+  | 'enviada'
+  | 'aguardando_resposta'
+  | 'em_negociacao'
+  | 'aprovada'
+  | 'recusada'
+  | 'expirada';
+
+export interface AgencyInquiry {
+  id: string;
+  code: string;
+  clientId?: string;
+  clientName: string;
+  clientPhone: string;
+  clientEmail?: string;
+  clientCpf?: string;
+  contactDate: string;
+  channel: AgencyLeadOrigin;
+  productType: AgencyProductType;
+  destination: string;
+  desiredTravelDate: string;
+  travelersCount: number;
+  assignedTo: string;
+  description: string;
+  stage: AgencyFunnelStage;
+  nextFollowUp?: AgencyFollowUp | null;
+  followUpHistory: AgencyFollowUp[];
+  linkedQuoteIds: string[];
+  linkedOperationId?: string;
+  history: AgencyHistoryEntry[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AgencyQuote {
+  id: string;
+  code: string;
+  inquiryId?: string;
+  clientId?: string;
+  clientName: string;
+  clientPhone: string;
+  clientCpf?: string;
+  productType: AgencyProductType;
+  destination: string;
+  travelStartDate: string;
+  travelEndDate: string;
+  travelersCount: number;
+  supplierId?: string;
+  supplierName: string;
+  appliedCommercialTerms?: SupplierAppliedTermsSnapshot;
+  assignedTo: string;
+  description: string;
+  estimatedCostCents: number;
+  proposedPriceCents: number;
+  validUntil: string;
+  productDetails: AgencyProductDetails;
+  status: AgencyQuoteStatus;
+  notes: string;
+  convertedOperationId?: string;
+  history: AgencyHistoryEntry[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type AgencyPaymentMethod =
+  | 'pix'
+  | 'cartao'
+  | 'cartao_credito'
+  | 'cartao_debito'
+  | 'dinheiro'
+  | 'transferencia'
+  | 'boleto'
+  | 'outro';
+
+export interface AgencyProductDetails {
+  /** Passagens aéreas */
+  originCityOrAirport?: string;
+  airline?: string;
+  flightNumber?: string;
+  tripType?: 'ida_volta' | 'somente_ida';
+  cabinOrBaggage?: string;
+
+  /** Hospedagens e resorts */
+  hotelName?: string;
+  roomType?: string;
+  boardBasis?:
+    | 'sem_cafe'
+    | 'cafe_manha'
+    | 'meia_pensao'
+    | 'pensao_completa'
+    | 'all_inclusive';
+  roomsCount?: number;
+
+  /** Pacotes e Cruzeiros */
+  cruiseLineOrShip?: string;
+  embarkationPort?: string;
+  cabinCategory?: string;
+  includesFlight?: boolean;
+  includesHotel?: boolean;
+  includesTransfer?: boolean;
+
+  /** Ingressos */
+  parkOrAttraction?: string;
+  ticketCategory?: string;
+
+  /** Transfers */
+  pickupLocation?: string;
+  dropoffLocation?: string;
+  vehicleOrServiceType?: string;
+
+  /** Seguro viagem */
+  insurerOrPlan?: string;
+  coverageRegion?: string;
+
+  /** Chips internacionais */
+  carrierOrPlan?: string;
+  dataPackage?: string;
+
+  /** Quantidades / passageiros */
+  passengersCount?: number;
+  quantity?: number;
+  serviceScope?: string;
+}
+
+export type AgencyDocumentKind =
+  | 'voucher'
+  | 'bilhete'
+  | 'comprovante'
+  | 'cotacao'
+  | 'apolice'
+  | 'outro';
+
+export interface AgencyDocumentAttachment {
+  id: string;
+  title: string;
+  kind: AgencyDocumentKind;
+  url?: string;
+  fileName?: string;
+  mimeType?: string;
+  dataUrl?: string;
+  notes?: string;
+  createdAt: string;
+}
+
+export interface AgencyBookingInfo {
+  supplierId?: string;
+  supplierName: string;
+  locator: string;
+  confirmationCode: string;
+  ticketNumber: string;
+  issueDate: string;
+  deadlineDate: string;
+  issuanceNotes: string;
+  documents: AgencyDocumentAttachment[];
+}
+
+export type AgencyHistoryEventType =
+  | 'criacao'
+  | 'status'
+  | 'etapa'
+  | 'followup'
+  | 'conversao_venda'
+  | 'edicao'
+  | 'pagamento_cliente'
+  | 'estorno_cliente'
+  | 'pagamento_fornecedor'
+  | 'documento'
+  | 'cancelamento';
+
+export interface AgencyHistoryEntry {
+  id: string;
+  timestamp: string;
+  type: AgencyHistoryEventType;
+  title: string;
+  details?: string;
+}
+
+export interface AgencyOperation {
+  id: string;
+  code: string;
+  inquiryId?: string;
+  quoteId?: string;
+  clientId?: string;
+  /** Snapshot para exibição rápida mesmo se cliente ainda for simplificado */
+  clientName: string;
+  clientPhone: string;
+  clientCpf: string;
+  productType: AgencyProductType;
+  description: string;
+  destination: string;
+  travelStartDate: string;
+  travelEndDate: string;
+  travelersCount?: number;
+  supplierId?: string;
+  supplierName: string;
+  appliedCommercialTerms?: SupplierAppliedTermsSnapshot;
+  assignedTo?: string;
+  status: AgencyOperationStatus;
+  /** False = cotação/negociação; True = venda confirmada/convertida */
+  isSale: boolean;
+  /** Valores da fase de cotação (preservados para histórico e comparação) */
+  quotedSalePriceCents: number;
+  quotedSupplierCostCents: number;
+  /** Valores efetivos de venda/contrato (usados no financeiro após conversão/venda) */
+  salePriceCents: number;
+  supplierCostCents: number;
+  supplierDueDate: string;
+  productDetails: AgencyProductDetails;
+  booking: AgencyBookingInfo;
+  notes: string;
+  history: AgencyHistoryEntry[];
+  convertedToSaleAt?: string;
+  cancelledAt?: string;
+  cancellationReason?: string;
+  packageId?: string;
+  packageCode?: string;
+  appliedPackageSnapshot?: TravelPackageAppliedSnapshot;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AgencyClientPayment {
+  id: string;
+  operationId: string;
+  type: 'pagamento' | 'estorno';
+  amountCents: number;
+  date: string;
+  method: AgencyPaymentMethod;
+  notes: string;
+  reversedPaymentId?: string;
+  createdAt: string;
+}
+
+export interface AgencySupplierPayment {
+  id: string;
+  operationId: string;
+  amountCents: number;
+  paidDate: string;
+  method: AgencyPaymentMethod;
+  notes: string;
+  createdAt: string;
+}
+
+export type AgencyClientPaymentStatus =
+  | 'cotacao'
+  | 'nao_pagou'
+  | 'parcialmente_pago'
+  | 'pago_integralmente'
+  | 'cancelado'
+  | 'devolucao_pendente';
+
+export type AgencySupplierPaymentStatus =
+  | 'cotacao'
+  | 'sem_custo'
+  | 'pendente'
+  | 'parcialmente_pago'
+  | 'pago'
+  | 'vencido';
+
+export interface AgencyRefundableClientPayment {
+  paymentId: string;
+  date: string;
+  method: AgencyPaymentMethod;
+  notes: string;
+  originalAmountCents: number;
+  refundedAmountCents: number;
+  availableToRefundCents: number;
+}
+
+export interface AgencyOperationFinancialSummary {
+  operation: AgencyOperation;
+  isActiveSale: boolean;
+  isActiveQuote: boolean;
+  /** Valores exibidos para referência (confirmados quando venda, cotados quando cotação) */
+  effectiveSaleValueCents: number;
+  effectiveCostValueCents: number;
+  estimatedProfitCents: number;
+  marginPercent: number;
+
+  /** Financeiro do cliente */
+  clientChargedCents: number;
+  clientTotalPaidCents: number;
+  clientTotalRefundedCents: number;
+  clientNetReceivedCents: number;
+  clientPendingBalanceCents: number;
+  clientPendingRefundCents: number;
+  clientPaymentStatus: AgencyClientPaymentStatus;
+  clientPayments: AgencyClientPayment[];
+  refundableClientPayments: AgencyRefundableClientPayment[];
+
+  /** Financeiro do fornecedor */
+  supplierContractedCents: number;
+  supplierPaidCents: number;
+  supplierPendingBalanceCents: number;
+  supplierPaymentStatus: AgencySupplierPaymentStatus;
+  isSupplierOverdue: boolean;
+  supplierPayments: AgencySupplierPayment[];
+}
+
+export interface AgencyDashboardSummary {
+  totalOperationsCount: number;
+  activeQuotesCount: number;
+  quotesInNegotiationValueCents: number;
+  approvedQuotesCount: number;
+  lostQuotesCount: number;
+  /** Taxa de conversão = vendas convertidas/aprovadas sobre cotações decididas ou totais aplicáveis */
+  conversionRatePercent: number;
+
+  confirmedSalesCount: number;
+  confirmedOrIssuedCount: number;
+  finalizedSalesCount: number;
+  cancelledOperationsCount: number;
+
+  totalSoldCents: number;
+  totalReceivedCents: number;
+  totalClientPendingCents: number;
+  totalClientPendingRefundCents: number;
+  totalSupplierContractedCents: number;
+  totalSupplierPaidCents: number;
+  totalSupplierPendingCents: number;
+  estimatedProfitCents: number;
+  averageMarginPercent: number;
+
+  byProductType: Array<{
+    productType: AgencyProductType;
+    operationsCount: number;
+    quotesCount: number;
+    salesCount: number;
+    soldCents: number;
+    costCents: number;
+    receivedCents: number;
+    profitCents: number;
+  }>;
+  byPeriodMonth: Array<{
+    monthKey: string;
+    label: string;
+    salesCount: number;
+    soldCents: number;
+    costCents: number;
+    receivedCents: number;
+    profitCents: number;
+  }>;
+}
+
+/* ==========================================================================
+   Módulo Centralizado de Fornecedores (Integrado à Agência e Excursões)
+   ========================================================================== */
+
+export type SupplierStatus = 'ativo' | 'em_negociacao' | 'inativo' | 'suspenso';
+
+export type SupplierServiceType =
+  | AgencyProductType
+  | 'transporte_excursao';
+
+export type SupplierCommissionMode =
+  | 'sem_comissao'
+  | 'percentual'
+  | 'valor_fixo';
+
+export interface SupplierCommercialTerms {
+  negotiationType: string;
+  commissionMode: SupplierCommissionMode;
+  commissionPercent?: number;
+  commissionFixedCents?: number;
+  adminFees: string;
+  paymentTerms: string;
+  paymentDeadline: string;
+  cancellationPolicy: string;
+  refundPolicy: string;
+  changeRules: string;
+  issuanceDeadline: string;
+  commercialNotes: string;
+}
+
+export interface SupplierAppliedTermsSnapshot extends SupplierCommercialTerms {
+  supplierId?: string;
+  supplierName: string;
+  capturedAt: string;
+}
+
+export type SupplierDocumentKind =
+  | 'contrato'
+  | 'tabela_comercial'
+  | 'comprovante'
+  | 'politica_comercial'
+  | 'documento_cadastral'
+  | 'portal'
+  | 'outro';
+
+export interface SupplierDocumentAttachment {
+  id: string;
+  title: string;
+  kind: SupplierDocumentKind;
+  url?: string;
+  fileName?: string;
+  mimeType?: string;
+  dataUrl?: string;
+  notes?: string;
+  createdAt: string;
+}
+
+export interface Supplier {
+  id: string;
+  code: string;
+  /** Nome comercial (obrigatório) */
+  tradeName: string;
+  legalName: string;
+  /** CNPJ ou CPF (somente dígitos ou formatado; normalizado na deduplicação) */
+  taxId: string;
+  representativeName: string;
+  phone: string;
+  whatsapp: string;
+  email: string;
+  website: string;
+  address: string;
+  city: string;
+  state: string;
+  notes: string;
+  /** Categorias (operadoras, consolidadoras, prestadores, customizadas) */
+  categories: string[];
+  /** Produtos e serviços oferecidos */
+  offeredServices: SupplierServiceType[];
+  commercialTerms: SupplierCommercialTerms;
+  portalUrl?: string;
+  portalAccessNotes?: string;
+  documents: SupplierDocumentAttachment[];
+  status: SupplierStatus;
+  statusReason?: string;
+  statusChangedAt?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/* ==========================================================================
+   Módulo de Pacotes Turísticos — Catálogo, Precificação e Venda na Agência
+   ========================================================================== */
+
+export type TravelPackageStatus =
+  | 'em_elaboracao'
+  | 'disponivel'
+  | 'divulgacao_suspensa'
+  | 'esgotado'
+  | 'encerrado'
+  | 'arquivado';
+
+export type PackageCategory =
+  | 'rodoviario'
+  | 'aereo'
+  | 'resort_hotel'
+  | 'cruzeiro'
+  | 'parque_tematico'
+  | 'internacional'
+  | 'personalizado'
+  | 'outro';
+
+export type PackageComponentType =
+  | 'aereo'
+  | 'hospedagem'
+  | 'ingresso'
+  | 'transfer'
+  | 'seguro'
+  | 'alimentacao'
+  | 'cruzeiro'
+  | 'passeio'
+  | 'outro';
+
+export type TravelPackagePricingMode = 'target_price' | 'target_margin';
+
+export interface TravelPackageComponent {
+  id: string;
+  type: PackageComponentType;
+  title: string;
+  supplierId?: string;
+  supplierName: string;
+  appliedCommercialTerms?: SupplierAppliedTermsSnapshot;
+  unitCostCents: number;
+  quantity: number;
+  totalCostCents: number;
+  notes: string;
+}
+
+export interface TravelPackageAppliedSnapshot {
+  packageId: string;
+  packageCode: string;
+  packageTitle: string;
+  category: PackageCategory;
+  destination: string;
+  durationDays: number;
+  nightsCount: number;
+  travelersBaseCount: number;
+  componentsTotalCostCents: number;
+  additionalCostsCents: number;
+  taxesFeesCents: number;
+  totalCostCents: number;
+  salePriceCents: number;
+  estimatedProfitCents: number;
+  marginPercent: number;
+  components: TravelPackageComponent[];
+  inclusions: string;
+  exclusions: string;
+  paymentConditions: string;
+  cancellationConditions: string;
+  capturedAt: string;
+}
+
+export interface TravelPackage {
+  id: string;
+  code: string;
+  title: string;
+  subtitle: string;
+  category: PackageCategory;
+  destination: string;
+  originCity: string;
+  departurePeriodLabel: string;
+  startDate: string;
+  endDate: string;
+  durationDays: number;
+  nightsCount: number;
+  travelersBaseCount: number;
+  imageUrl?: string;
+  imageDataUrl?: string;
+  components: TravelPackageComponent[];
+  additionalCostsCents: number;
+  taxesFeesCents: number;
+  pricingMode: TravelPackagePricingMode;
+  desiredMarginPercent: number;
+  salePriceCents: number;
+  inclusions: string;
+  exclusions: string;
+  paymentConditions: string;
+  cancellationConditions: string;
+  notes: string;
+  status: TravelPackageStatus;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/* ==========================================================================
+   Módulo Financeiro Central — Lançamentos Manuais e Consolidação Unificada
+   ========================================================================== */
+
+export type ManualFinanceEntryType = 'receita' | 'despesa';
+
+export type ManualFinanceEntryStatus =
+  | 'pendente'
+  | 'parcialmente_pago'
+  | 'pago'
+  | 'vencido'
+  | 'cancelado';
+
+export interface ManualFinanceInstallment {
+  id: string;
+  label: string;
+  dueDate: string;
+  amountCents: number;
+}
+
+export interface ManualFinanceEntry {
+  id: string;
+  code: string;
+  type: ManualFinanceEntryType;
+  category: string;
+  description: string;
+  counterpartyName: string;
+  supplierId?: string;
+  clientId?: string;
+  amountCents: number;
+  issueDate: string;
+  dueDate: string;
+  installments?: ManualFinanceInstallment[];
+  notes: string;
+  cancelledAt?: string;
+  cancellationReason?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type ManualFinancePaymentMethod =
+  | 'pix'
+  | 'cartao_credito'
+  | 'cartao_debito'
+  | 'dinheiro'
+  | 'transferencia'
+  | 'boleto'
+  | 'outro';
+
+export interface ManualFinancePayment {
+  id: string;
+  entryId: string;
+  type: 'movimento' | 'estorno';
+  amountCents: number;
+  date: string;
+  method: ManualFinancePaymentMethod;
+  notes: string;
+  reversedPaymentId?: string;
+  createdAt: string;
+}
+
+
+

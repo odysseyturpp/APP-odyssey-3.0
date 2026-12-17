@@ -7,6 +7,11 @@ import {
   XCircle,
 } from 'lucide-react';
 import {
+  AgencyClientPaymentStatus,
+  AgencyFunnelStage,
+  AgencyOperationStatus,
+  AgencyProductType,
+  AgencyQuoteStatus,
   DirectPassengerBlockStatus,
   DirectPaymentStatus,
   ExcursionComputedStatus,
@@ -14,7 +19,15 @@ import {
   PaymentObligationStatus,
   ReservationStatus,
   SupplierExpenseStatus,
+  SupplierStatus,
 } from '../../types/domain';
+import {
+  AGENCY_FUNNEL_STAGE_MAP,
+  AGENCY_QUOTE_STATUS_MAP,
+  AGENCY_STATUS_MAP,
+  getAdaptiveSaleStatusLabel,
+} from '../../domain/agencyEngine';
+import { SUPPLIER_STATUS_MAP } from '../../domain/supplierEngine';
 
 export type ToastType = 'success' | 'error' | 'warning' | 'info';
 
@@ -500,3 +513,145 @@ export const SupplierExpenseStatusLabel: React.FC<{ status: SupplierExpenseStatu
       );
   }
 };
+
+export const AgencyOperationStatusLabel: React.FC<{
+  status: AgencyOperationStatus;
+  productType?: AgencyProductType;
+}> = ({ status, productType }) => {
+  const meta = AGENCY_STATUS_MAP[status];
+  const toneClass =
+    meta?.tone === 'confirmed'
+      ? 'status-confirmed'
+      : meta?.tone === 'scheduled'
+        ? 'status-scheduled'
+        : meta?.tone === 'attention'
+          ? 'status-attention'
+          : meta?.tone === 'cancelled'
+            ? 'status-cancelled'
+            : 'status-neutral';
+  const label = productType
+    ? getAdaptiveSaleStatusLabel(status, productType)
+    : meta?.label ?? status;
+  return (
+    <span className={`status-badge ${toneClass}`}>
+      <span className="dot" />
+      {label}
+    </span>
+  );
+};
+
+export const AgencyFunnelStageLabel: React.FC<{
+  stage: AgencyFunnelStage;
+}> = ({ stage }) => {
+  const meta = AGENCY_FUNNEL_STAGE_MAP[stage];
+  const toneClass =
+    meta.tone === 'confirmed'
+      ? 'status-confirmed'
+      : meta.tone === 'scheduled'
+        ? 'status-scheduled'
+        : meta.tone === 'attention'
+          ? 'status-attention'
+          : meta.tone === 'cancelled'
+            ? 'status-cancelled'
+            : 'status-neutral';
+  return (
+    <span className={`status-badge ${toneClass}`}>
+      <span className="dot" />
+      {meta.label}
+    </span>
+  );
+};
+
+export const AgencyQuoteStatusLabel: React.FC<{
+  status: AgencyQuoteStatus;
+}> = ({ status }) => {
+  const meta = AGENCY_QUOTE_STATUS_MAP[status];
+  const toneClass =
+    meta.tone === 'confirmed'
+      ? 'status-confirmed'
+      : meta.tone === 'scheduled'
+        ? 'status-scheduled'
+        : meta.tone === 'attention'
+          ? 'status-attention'
+          : meta.tone === 'cancelled'
+            ? 'status-cancelled'
+            : 'status-neutral';
+  return (
+    <span className={`status-badge ${toneClass}`}>
+      <span className="dot" />
+      {meta.label}
+    </span>
+  );
+};
+
+export const AgencyClientPaymentStatusLabel: React.FC<{
+  status: AgencyClientPaymentStatus;
+}> = ({ status }) => {
+  switch (status) {
+    case 'pago_integralmente':
+      return (
+        <span className="status-badge status-confirmed">
+          <span className="dot" />
+          Pago integralmente
+        </span>
+      );
+    case 'parcialmente_pago':
+      return (
+        <span className="status-badge status-scheduled">
+          <span className="dot" />
+          Pago parcial
+        </span>
+      );
+    case 'devolucao_pendente':
+      return (
+        <span className="status-badge status-cancelled">
+          <span className="dot" />
+          Devolução pendente
+        </span>
+      );
+    case 'cancelado':
+      return (
+        <span className="status-badge status-neutral">
+          <span className="dot" />
+          Cancelado
+        </span>
+      );
+    case 'cotacao':
+      return (
+        <span className="status-badge status-neutral">
+          <span className="dot" />
+          Em cotação
+        </span>
+      );
+    case 'nao_pagou':
+    default:
+      return (
+        <span className="status-badge status-attention">
+          <span className="dot" />
+          Pendente
+        </span>
+      );
+  }
+};
+
+export const SupplierStatusLabel: React.FC<{
+  status: SupplierStatus;
+}> = ({ status }) => {
+  const meta = SUPPLIER_STATUS_MAP[status];
+  const toneClass =
+    meta?.tone === 'confirmed'
+      ? 'status-confirmed'
+      : meta?.tone === 'attention'
+        ? 'status-attention'
+        : meta?.tone === 'cancelled'
+          ? 'status-cancelled'
+          : 'status-neutral';
+  return (
+    <span className={`status-badge ${toneClass}`}>
+      <span className="dot" />
+      {meta?.label ?? status}
+    </span>
+  );
+};
+
+

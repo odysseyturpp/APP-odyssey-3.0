@@ -1,29 +1,31 @@
-import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
-import {APIProvider} from '@vis.gl/react-google-maps';
-import {AlertTriangle, Download, RotateCcw, Trash2, Upload} from 'lucide-react';
-import {AppRoute} from './types/domain';
-import {ToastProvider} from './components/ui/Feedback';
-import {AppShell} from './components/layout/AppShell';
-import {DashboardPage} from './pages/DashboardPage';
-import {ExcursionsPage} from './pages/ExcursionsPage';
-import {ExcursionDetailPage} from './pages/ExcursionDetailPage';
-import {
-  ClientsDirectoryPage,
-  FinanceFuturePage,
-  PackagesFuturePage,
-} from './pages/FutureModulesPages';
-import {ExcursionWizardModal} from './components/excursions/ExcursionWizardModal';
-import {GoogleMapsAvailabilityContext} from './lib/googleMapsContext';
-import {GMP_QUOTA_EVENT} from './lib/googleMapsQuota';
-import {defaultDatabase} from './repositories/localStorageDb';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { APIProvider } from '@vis.gl/react-google-maps';
+import { AlertTriangle, Download, RotateCcw, Trash2, Upload } from 'lucide-react';
+import { AppRoute } from './types/domain';
+import { ToastProvider } from './components/ui/Feedback';
+import { AppShell } from './components/layout/AppShell';
+import { ExcursionsPage } from './pages/ExcursionsPage';
+import { ExcursionDetailPage } from './pages/ExcursionDetailPage';
+import { AgencyPage } from './pages/AgencyPage';
+import { PackagesPage } from './pages/PackagesPage';
+import { FinancePage } from './pages/FinancePage';
+import { ExcursionWizardModal } from './components/excursions/ExcursionWizardModal';
+import { GoogleMapsAvailabilityContext } from './lib/googleMapsContext';
+import { GMP_QUOTA_EVENT } from './lib/googleMapsQuota';
+import { defaultDatabase } from './repositories/localStorageDb';
 
 const GOOGLE_MAPS_API_KEY =
   (import.meta.env.VITE_GOOGLE_MAPS_API_KEY as string | undefined)?.trim() || '';
 const GOOGLE_MAPS_LIBRARIES: string[] = ['places', 'marker', 'routes'];
 
 export default function App() {
-  const [route, setRoute] = useState<AppRoute>('dashboard');
+  const [route, setRoute] = useState<AppRoute>('excursoes');
   const [selectedExcursionId, setSelectedExcursionId] = useState<string | null>(null);
+  const [pendingAgencyOperationId, setPendingAgencyOperationId] = useState<string | null>(
+    null
+  );
+  const [pendingPackageId, setPendingPackageId] = useState<string | null>(null);
+
   const [refreshToken, setRefreshToken] = useState(0);
   const [quotaExceeded, setQuotaExceeded] = useState(false);
   const [recoveryError, setRecoveryError] = useState<string | null>(null);
@@ -36,6 +38,10 @@ export default function App() {
     undefined
   );
   const [wizardInitialStep, setWizardInitialStep] = useState<1 | 2>(1);
+
+  const [agencyCreateSignal, setAgencyCreateSignal] = useState(0);
+  const [packageCreateSignal, setPackageCreateSignal] = useState(0);
+  const [financeCreateSignal, setFinanceCreateSignal] = useState(0);
 
   useEffect(() => {
     const handleQuota = () => {
@@ -58,7 +64,7 @@ export default function App() {
 
   const handleDownloadRawCorrupted = () => {
     const raw = defaultDatabase.getRawPayload() || '';
-    const blob = new Blob([raw], {type: 'text/plain;charset=utf-8'});
+    const blob = new Blob([raw], { type: 'text/plain;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
@@ -82,9 +88,7 @@ export default function App() {
     }
   };
 
-  const handleImportRecoveryJson = async (
-    e: React.ChangeEvent<HTMLInputElement>
-  ) => {
+  const handleImportRecoveryJson = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
@@ -122,66 +126,80 @@ export default function App() {
     setWizardOpen(true);
   };
 
-  const openExcursionDetail = (excursionId: string) => {
+  const openExcursionDetail = useCallback((excursionId: string) => {
     setSelectedExcursionId(excursionId);
     setRoute('excursao-detalhe');
-  };
+  }, []);
+
+  const openAgencyOperation = useCallback((operationId: string) => {
+    setPendingAgencyOperationId(operationId);
+    setRoute('agencia');
+  }, []);
+
+  const openPackageDetail = useCallback((packageId: string) => {
+    setPendingPackageId(packageId);
+    setRoute('pacotes');
+  }, []);
 
   const getHeaderMeta = (): {
     title: string;
-    breadcrumbs: Array<{label: string; onClick?: () => void}>;
+    breadcrumbs: Array<{ label: string; onClick?: () => void }>;
   } => {
     switch (route) {
-      case 'dashboard':
-        return {
-          title: 'Dashboard Operacional',
-          breadcrumbs: [{label: 'Odyssey Tur'}, {label: 'Dashboard'}],
-        };
       case 'excursoes':
         return {
           title: 'Excursões',
-          breadcrumbs: [
-            {label: 'Odyssey Tur', onClick: () => setRoute('dashboard')},
-            {label: 'Excursões'},
-          ],
+          breadcrumbs: [{ label: 'Odyssey Tur' }, { label: 'Excursões' }],
         };
       case 'excursao-detalhe':
         return {
           title: 'Gerenciamento da Excursão',
           breadcrumbs: [
-            {label: 'Odyssey Tur', onClick: () => setRoute('dashboard')},
-            {label: 'Excursões', onClick: () => setRoute('excursoes')},
-            {label: 'Detalhes'},
+            { label: 'Odyssey Tur', onClick: () => setRoute('excursoes') },
+            { label: 'Excursões', onClick: () => setRoute('excursoes') },
+            { label: 'Detalhes' },
+          ],
+        };
+      case 'agencia':
+        return {
+          title: 'Agência',
+          breadcrumbs: [
+            { label: 'Odyssey Tur', onClick: () => setRoute('excursoes') },
+            { label: 'Agência' },
           ],
         };
       case 'pacotes':
         return {
           title: 'Pacotes',
           breadcrumbs: [
-            {label: 'Odyssey Tur', onClick: () => setRoute('dashboard')},
-            {label: 'Pacotes'},
-          ],
-        };
-      case 'clientes':
-        return {
-          title: 'Clientes',
-          breadcrumbs: [
-            {label: 'Odyssey Tur', onClick: () => setRoute('dashboard')},
-            {label: 'Clientes'},
+            { label: 'Odyssey Tur', onClick: () => setRoute('excursoes') },
+            { label: 'Pacotes' },
           ],
         };
       case 'financeiro':
         return {
           title: 'Financeiro',
           breadcrumbs: [
-            {label: 'Odyssey Tur', onClick: () => setRoute('dashboard')},
-            {label: 'Financeiro'},
+            { label: 'Odyssey Tur', onClick: () => setRoute('excursoes') },
+            { label: 'Financeiro' },
           ],
         };
     }
   };
 
   const headerMeta = getHeaderMeta();
+
+  const primaryAction = !storageHealth.healthy
+    ? undefined
+    : route === 'excursoes'
+      ? { label: 'Nova excursão', onClick: () => openNewExcursion() }
+      : route === 'agencia'
+        ? { label: 'Nova venda', onClick: () => setAgencyCreateSignal((s) => s + 1) }
+        : route === 'pacotes'
+          ? { label: 'Novo pacote', onClick: () => setPackageCreateSignal((s) => s + 1) }
+          : route === 'financeiro'
+            ? { label: 'Nova despesa', onClick: () => setFinanceCreateSignal((s) => s + 1) }
+            : undefined;
 
   const appTree = (
     <ToastProvider>
@@ -208,13 +226,9 @@ export default function App() {
         breadcrumbs={headerMeta.breadcrumbs}
         refreshToken={refreshToken}
         onSearchSelectExcursion={openExcursionDetail}
+        onSearchSelectPackage={openPackageDetail}
         onDataChanged={bumpRefresh}
-        primaryAction={
-          storageHealth.healthy &&
-          (route === 'dashboard' || route === 'excursoes')
-            ? {label: 'Nova excursão', onClick: () => openNewExcursion()}
-            : undefined
-        }
+        primaryAction={primaryAction}
         onNavigate={(nextRoute) => {
           setRoute(nextRoute);
           if (nextRoute !== 'excursao-detalhe') {
@@ -319,15 +333,6 @@ export default function App() {
           </section>
         ) : (
           <>
-            {route === 'dashboard' && (
-              <DashboardPage
-                refreshToken={refreshToken}
-                onOpenExcursion={openExcursionDetail}
-                onNewExcursion={openNewExcursion}
-                onGoToExcursions={() => setRoute('excursoes')}
-              />
-            )}
-
             {route === 'excursoes' && (
               <ExcursionsPage
                 refreshToken={refreshToken}
@@ -346,12 +351,35 @@ export default function App() {
               />
             )}
 
-            {route === 'pacotes' && <PackagesFuturePage />}
+            {route === 'agencia' && (
+              <AgencyPage
+                refreshToken={refreshToken}
+                createSignal={agencyCreateSignal}
+                initialOperationId={pendingAgencyOperationId}
+                onClearInitialOperation={() => setPendingAgencyOperationId(null)}
+                onDataChanged={bumpRefresh}
+              />
+            )}
 
-            {route === 'clientes' && <ClientsDirectoryPage />}
+            {route === 'pacotes' && (
+              <PackagesPage
+                refreshToken={refreshToken}
+                createSignal={packageCreateSignal}
+                initialPackageId={pendingPackageId}
+                onClearInitialPackage={() => setPendingPackageId(null)}
+                onOpenAgencyOperation={openAgencyOperation}
+                onDataChanged={bumpRefresh}
+              />
+            )}
 
             {route === 'financeiro' && (
-              <FinanceFuturePage onGoToExcursions={() => setRoute('excursoes')} />
+              <FinancePage
+                refreshToken={refreshToken}
+                createSignal={financeCreateSignal}
+                onOpenExcursion={openExcursionDetail}
+                onOpenAgencyOperation={openAgencyOperation}
+                onDataChanged={bumpRefresh}
+              />
             )}
 
             <ExcursionWizardModal
@@ -376,7 +404,7 @@ export default function App() {
   const hasApiKey = Boolean(GOOGLE_MAPS_API_KEY);
 
   return (
-    <GoogleMapsAvailabilityContext.Provider value={{hasApiKey}}>
+    <GoogleMapsAvailabilityContext.Provider value={{ hasApiKey }}>
       {hasApiKey ? (
         <APIProvider
           apiKey={GOOGLE_MAPS_API_KEY}
