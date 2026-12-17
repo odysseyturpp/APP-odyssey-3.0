@@ -27,6 +27,7 @@ export const DeleteClientModal: React.FC<DeleteClientModalProps> = ({
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [removeAgencyHistory, setRemoveAgencyHistory] = useState(false);
+  const [removeExcursionDirect, setRemoveExcursionDirect] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
   useEffect(() => {
@@ -36,6 +37,7 @@ export const DeleteClientModal: React.FC<DeleteClientModalProps> = ({
     setLoadError(null);
     setImpact(null);
     setRemoveAgencyHistory(false);
+    setRemoveExcursionDirect(false);
     setDeleting(false);
 
     defaultAgencyService
@@ -67,6 +69,7 @@ export const DeleteClientModal: React.FC<DeleteClientModalProps> = ({
     setDeleting(true);
     const res = await defaultAgencyService.deleteClient(impact.client.id, {
       removeAgencyHistory: impact.hasAgencyLinks ? removeAgencyHistory : false,
+      removeExcursionDirect: impact.excursionRecordsCount > 0 ? removeExcursionDirect : false,
     });
     setDeleting(false);
 
@@ -248,12 +251,22 @@ export const DeleteClientModal: React.FC<DeleteClientModalProps> = ({
               )}
 
               {impact.excursionRecordsCount > 0 && (
-                <div className="rounded-xl border border-sky-400/25 bg-sky-500/10 p-3 text-[11px] text-sky-200 leading-relaxed">
-                  <strong>Observação sobre Excursões:</strong> este cliente também possui{' '}
-                  {impact.excursionRecordsCount} participação(ões) registrada(s) no módulo{' '}
-                  <strong>Excursões</strong>. A exclusão pelo CRM não altera assentos nem
-                  pagamentos das excursões — caso deseje removê-lo de uma viagem, utilize a
-                  ação de exclusão dentro da própria excursão.
+                <div className="rounded-xl border border-sky-400/25 bg-sky-500/10 p-3 space-y-2 text-[11px] text-sky-200 leading-relaxed">
+                  <div>
+                    <strong>Participações em Excursões ({impact.excursionRecordsCount}):</strong>{' '}
+                    por padrão, a exclusão pelo CRM mantém os assentos e lançamentos de excursões intactos.
+                  </div>
+                  <label className="flex items-start gap-2 text-red-200 cursor-pointer font-medium">
+                    <input
+                      type="checkbox"
+                      checked={removeExcursionDirect}
+                      onChange={(e) => setRemoveExcursionDirect(e.target.checked)}
+                      className="mt-0.5 accent-red-400"
+                    />
+                    <span>
+                      Excluir também os registros deste cliente como passageiro direto nas Excursões e apagar os pagamentos dele
+                    </span>
+                  </label>
                 </div>
               )}
             </>

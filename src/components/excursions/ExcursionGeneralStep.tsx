@@ -24,7 +24,7 @@ import {
   validateExcursionDates,
 } from '../../domain/dates';
 import { getValidBlockedSeatsSet, normalizeSeatNumber } from '../../domain/rules';
-import { generateId } from '../../repositories/localStorageDb';
+import { generateId } from '../../domain/id';
 import { DestinationAutocomplete } from './DestinationAutocomplete';
 import { MoneyInput } from '../ui/MoneyInput';
 import { SupplierSelectorField } from '../agency/SupplierSelectorField';

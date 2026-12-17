@@ -70,6 +70,23 @@ export function createLocalRepositories(
         excursions: state.excursions.filter((e) => e.id !== id),
       }));
     },
+    async deleteCascade(id: string) {
+      db.update((state) => ({
+        ...state,
+        excursions: state.excursions.filter((e) => e.id !== id),
+        costs: state.costs.filter((c) => c.excursionId !== id),
+        reservations: state.reservations.filter((r) => r.excursionId !== id),
+        participants: state.participants.filter((p) => p.excursionId !== id),
+        payments: state.payments.filter((p) => p.excursionId !== id),
+        directPassengers: state.directPassengers.filter((p) => p.excursionId !== id),
+        directPassengerPayments: state.directPassengerPayments.filter(
+          (p) => p.excursionId !== id
+        ),
+        caravanasTransfers: state.caravanasTransfers.filter((t) => t.excursionId !== id),
+        supplierExpenses: state.supplierExpenses.filter((e) => e.excursionId !== id),
+        supplierPayments: state.supplierPayments.filter((p) => p.excursionId !== id),
+      }));
+    },
   };
 
   const costs: ICostRepository = {
@@ -218,6 +235,9 @@ export function createLocalRepositories(
       db.update((state) => ({
         ...state,
         directPassengers: state.directPassengers.filter((p) => p.id !== id),
+        directPassengerPayments: state.directPassengerPayments.filter(
+          (pay) => pay.passengerId !== id
+        ),
       }));
     },
     async getAllPayments() {
@@ -239,6 +259,20 @@ export function createLocalRepositories(
         directPassengerPayments: [...state.directPassengerPayments, payment],
       }));
       return payment;
+    },
+    async deletePayment(id: string) {
+      db.update((state) => ({
+        ...state,
+        directPassengerPayments: state.directPassengerPayments.filter((p) => p.id !== id),
+      }));
+    },
+    async deletePaymentsByPassengerId(passengerId: string) {
+      db.update((state) => ({
+        ...state,
+        directPassengerPayments: state.directPassengerPayments.filter(
+          (p) => p.passengerId !== passengerId
+        ),
+      }));
     },
   };
 
@@ -411,6 +445,14 @@ export function createLocalRepositories(
         agencyClientPayments: [...(state.agencyClientPayments ?? []), payment],
       }));
       return payment;
+    },
+    async deleteClientPayment(id: string) {
+      db.update((state) => ({
+        ...state,
+        agencyClientPayments: (state.agencyClientPayments ?? []).filter(
+          (p) => p.id !== id
+        ),
+      }));
     },
     async getAllSupplierPayments() {
       return db.read().agencySupplierPayments ?? [];

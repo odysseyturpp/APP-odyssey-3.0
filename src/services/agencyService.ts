@@ -163,6 +163,8 @@ export interface DeleteClientResult {
   removedOperationsCount?: number;
   removedClientPaymentsCount?: number;
   removedSupplierPaymentsCount?: number;
+  removedExcursionPassengersCount?: number;
+  removedExcursionPaymentsCount?: number;
   error?: string;
 }
 
@@ -1146,9 +1148,10 @@ export class AgencyService {
    */
   async deleteClient(
     clientId: string,
-    options?: { removeAgencyHistory?: boolean }
+    options?: { removeAgencyHistory?: boolean; removeExcursionDirect?: boolean }
   ): Promise<DeleteClientResult> {
     const removeHistory = Boolean(options?.removeAgencyHistory);
+    const removeExcursionDirect = Boolean(options?.removeExcursionDirect);
 
     const run = async (repos: RepositoryContainer): Promise<DeleteClientResult> => {
       const client = await repos.clients.getById(clientId);
@@ -1180,6 +1183,9 @@ export class AgencyService {
         this.matchesClientOwnership(client, op)
       );
 
+      let removedExcursionPassengersCount = 0;
+      let removedExcursionPaymentsCount = 0;
+
       if (removeHistory) {
         const opIds = new Set(linkedOperations.map((op) => op.id));
         const removedClientPaymentsCount = allClientPayments.filter((p) =>
@@ -1198,6 +1204,36 @@ export class AgencyService {
         for (const op of linkedOperations) {
           await repos.agency.deleteOperation(op.id);
         }
+
+        if (removeExcursionDirect) {
+          const [directPassengers, directPayments] = await Promise.all([
+            repos.directPassengers.getAllPassengers(),
+            repos.directPassengers.getAllPayments(),
+          ]);
+          const matchCpf = normalizeCPF(client.cpf);
+          const matchName = client.fullName.trim().toLowerCase();
+          const matchPhone = client.whatsapp || client.phone;
+
+          for (const dp of directPassengers) {
+            if (dp.deletedAt) continue;
+            const dpCpf = normalizeCPF(dp.cpf);
+            const matches =
+              (matchCpf && dpCpf === matchCpf) ||
+              (matchName &&
+                dp.fullName.trim().toLowerCase() === matchName &&
+                (!normalizePhoneDigits(matchPhone) ||
+                  !normalizePhoneDigits(dp.whatsapp) ||
+                  phonesMatch(matchPhone, dp.whatsapp)));
+            if (!matches) continue;
+
+            const dpPays = directPayments.filter((p) => p.passengerId === dp.id);
+            removedExcursionPassengersCount++;
+            removedExcursionPaymentsCount += dpPays.length;
+            await repos.directPassengers.deletePaymentsByPassengerId(dp.id);
+            await repos.directPassengers.deletePassenger(dp.id);
+          }
+        }
+
         await repos.clients.delete(client.id);
 
         return {
@@ -1208,7 +1244,38 @@ export class AgencyService {
           removedOperationsCount: linkedOperations.length,
           removedClientPaymentsCount,
           removedSupplierPaymentsCount,
+          removedExcursionPassengersCount,
+          removedExcursionPaymentsCount,
         };
+      }
+
+      if (removeExcursionDirect) {
+        const [directPassengers, directPayments] = await Promise.all([
+          repos.directPassengers.getAllPassengers(),
+          repos.directPassengers.getAllPayments(),
+        ]);
+        const matchCpf = normalizeCPF(client.cpf);
+        const matchName = client.fullName.trim().toLowerCase();
+        const matchPhone = client.whatsapp || client.phone;
+
+        for (const dp of directPassengers) {
+          if (dp.deletedAt) continue;
+          const dpCpf = normalizeCPF(dp.cpf);
+          const matches =
+            (matchCpf && dpCpf === matchCpf) ||
+            (matchName &&
+              dp.fullName.trim().toLowerCase() === matchName &&
+              (!normalizePhoneDigits(matchPhone) ||
+                !normalizePhoneDigits(dp.whatsapp) ||
+                phonesMatch(matchPhone, dp.whatsapp)));
+          if (!matches) continue;
+
+          const dpPays = directPayments.filter((p) => p.passengerId === dp.id);
+          removedExcursionPassengersCount++;
+          removedExcursionPaymentsCount += dpPays.length;
+          await repos.directPassengers.deletePaymentsByPassengerId(dp.id);
+          await repos.directPassengers.deletePassenger(dp.id);
+        }
       }
 
       // Modo seguro: desvincula clientId preservando nomes históricos e todo o histórico financeiro
@@ -1250,6 +1317,8 @@ export class AgencyService {
         removedOperationsCount: 0,
         removedClientPaymentsCount: 0,
         removedSupplierPaymentsCount: 0,
+        removedExcursionPassengersCount: 0,
+        removedExcursionPaymentsCount: 0,
       };
     };
 
@@ -2699,6 +2768,33 @@ export class AgencyService {
     }
 
     await this.repos.agency.deleteOperation(operationId);
+    return { deleted: true };
+  }
+
+  async deleteClientPayment(
+    paymentId: string
+  ): Promise<{ deleted: boolean; error?: string }> {
+    const allPayments = await this.repos.agency.getAllClientPayments();
+    const target = allPayments.find((p) => p.id === paymentId);
+    if (!target) {
+      return { deleted: false, error: 'Pagamento do cliente não encontrado.' };
+    }
+    const op = await this.repos.agency.getOperationById(target.operationId);
+    await this.repos.agency.deleteClientPayment(paymentId);
+    if (op) {
+      await this.repos.agency.saveOperation({
+        ...op,
+        history: [
+          makeHistoryEntry(
+            'pagamento_cliente',
+            `Recebimento removido: ${formatBRL(target.amountCents)}`,
+            target.notes || undefined
+          ),
+          ...op.history,
+        ],
+        updatedAt: new Date().toISOString(),
+      });
+    }
     return { deleted: true };
   }
 

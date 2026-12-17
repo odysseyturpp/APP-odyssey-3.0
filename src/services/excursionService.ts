@@ -715,7 +715,22 @@ export class ExcursionService {
     return { excursion: updated };
   }
 
-  async deleteExcursion(excursionId: string): Promise<{ deleted: boolean; error?: string }> {
+  async deleteExcursion(
+    excursionId: string,
+    options?: { force?: boolean }
+  ): Promise<{
+    deleted: boolean;
+    requiresForceConfirmation?: boolean;
+    counts?: {
+      directPassengersCount: number;
+      directPaymentsCount: number;
+      transfersCount: number;
+      expensesCount: number;
+      reservationsCount: number;
+      paymentsCount: number;
+    };
+    error?: string;
+  }> {
     const [
       reservations,
       payments,
@@ -734,31 +749,51 @@ export class ExcursionService {
       this.repos.supplierExpenses.getExpensesByExcursionId(excursionId),
     ]);
 
-    if (
-      directPax.length > 0 ||
-      directPays.length > 0 ||
-      transfers.length > 0 ||
-      expenses.length > 0
-    ) {
-      return {
-        deleted: false,
-        error:
-          'Esta excursão já possui passageiros diretos, repasses da Caravanas ou despesas cadastradas. Utilize o cancelamento para preservar o histórico financeiro.',
-      };
-    }
-
-    const effectiveCostsCount = costs.filter((c) => c.status !== 'previsto').length;
-    const guard = canPhysicallyDeleteExcursion({
+    const counts = {
+      directPassengersCount: directPax.length,
+      directPaymentsCount: directPays.length,
+      transfersCount: transfers.length,
+      expensesCount: expenses.length,
       reservationsCount: reservations.length,
       paymentsCount: payments.length,
-      costsWithEffectiveHistoryCount: effectiveCostsCount,
-    });
+    };
 
-    if (!guard.allowed) {
-      return { deleted: false, error: guard.reason };
+    if (!options?.force) {
+      if (
+        directPax.length > 0 ||
+        directPays.length > 0 ||
+        transfers.length > 0 ||
+        expenses.length > 0
+      ) {
+        return {
+          deleted: false,
+          requiresForceConfirmation: true,
+          counts,
+          error:
+            'Esta excursão já possui passageiros diretos, repasses da Caravanas ou despesas cadastradas. Utilize o cancelamento para preservar o histórico ou confirme a exclusão definitiva.',
+        };
+      }
+
+      const effectiveCostsCount = costs.filter((c) => c.status !== 'previsto').length;
+      const guard = canPhysicallyDeleteExcursion({
+        reservationsCount: reservations.length,
+        paymentsCount: payments.length,
+        costsWithEffectiveHistoryCount: effectiveCostsCount,
+      });
+
+      if (!guard.allowed) {
+        return {
+          deleted: false,
+          requiresForceConfirmation: true,
+          counts,
+          error: guard.reason,
+        };
+      }
     }
 
-    if (this.repos.runAtomic) {
+    if (this.repos.excursions.deleteCascade) {
+      await this.repos.excursions.deleteCascade(excursionId);
+    } else if (this.repos.runAtomic) {
       await this.repos.runAtomic(async (repos) => {
         await repos.costs.deleteByExcursionId(excursionId);
         await repos.excursions.delete(excursionId);
@@ -767,7 +802,7 @@ export class ExcursionService {
       await this.repos.costs.deleteByExcursionId(excursionId);
       await this.repos.excursions.delete(excursionId);
     }
-    return { deleted: true };
+    return { deleted: true, counts };
   }
 
   async saveCostItem(

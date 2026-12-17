@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowLeft,
   Ban,
   Bus,
@@ -158,14 +159,33 @@ export const ExcursionDetailPage: React.FC<ExcursionDetailPageProps> = ({
     await handleRefreshAll();
   };
 
-  const handleDeleteExcursion = async () => {
+  const hasExcursionRecords =
+    directSummaries.length > 0 ||
+    archivedDirectSummaries.length > 0 ||
+    caravanasTransfers.length > 0 ||
+    supplierSummaries.length > 0 ||
+    bundle.participantSummaries.length > 0 ||
+    occupancy.confirmedSeatsCount > 0 ||
+    occupancy.pendingSeatsCount > 0 ||
+    occupancy.waitlistCount > 0 ||
+    bundle.costs.some((c) => c.status !== 'previsto');
+
+  const handleDeleteExcursion = async (force = false) => {
     setDeleteDialogOpen(false);
-    const res = await defaultExcursionService.deleteExcursion(excursion.id);
+    const res = await defaultExcursionService.deleteExcursion(excursion.id, {
+      force,
+    });
     if (!res.deleted) {
-      showToast('error', 'Exclusão bloqueada para integridade', res.error);
+      showToast('error', 'Não foi possível excluir a excursão', res.error);
       return;
     }
-    showToast('success', 'Excursão excluída');
+    showToast(
+      'success',
+      force ? 'Excursão e vínculos excluídos' : 'Excursão excluída',
+      force
+        ? `${excursion.name} e todos os passageiros, repasses e despesas dela foram removidos.`
+        : undefined
+    );
     onDataChanged();
     onBack();
   };
@@ -687,15 +707,81 @@ export const ExcursionDetailPage: React.FC<ExcursionDetailPageProps> = ({
         onCancel={() => setCancelDialogOpen(false)}
       />
 
-      <ConfirmDialog
-        open={deleteDialogOpen}
-        title="Excluir excursão permanentemente?"
-        description="Esta ação só é permitida se a excursão não possuir passageiros diretos, repasses da Caravanas, reservas ou despesas cadastradas."
-        confirmLabel="Excluir excursão"
-        variant="danger"
-        onConfirm={handleDeleteExcursion}
-        onCancel={() => setDeleteDialogOpen(false)}
-      />
+      {deleteDialogOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/75 backdrop-blur-sm p-3 sm:p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Confirmar exclusão da excursão"
+        >
+          <div className="glass-modal rounded-2xl max-w-md w-full max-h-[90dvh] overflow-y-auto p-5 sm:p-6 space-y-4">
+            <div className="flex items-start gap-3">
+              <div className="p-2 rounded-lg shrink-0 border bg-red-500/15 text-red-400 border-red-400/25">
+                <AlertTriangle className="w-5 h-5" />
+              </div>
+              <div className="flex-1 min-w-0">
+                <h3 className="font-display text-base font-semibold text-white">
+                  Excluir excursão permanentemente?
+                </h3>
+                {hasExcursionRecords ? (
+                  <div className="text-xs text-slate-300 mt-1.5 space-y-2 leading-relaxed">
+                    <p>
+                      A excursão <strong className="text-white">{excursion.name}</strong>{' '}
+                      possui registros vinculados (
+                      {directSummaries.length + archivedDirectSummaries.length} passageiro(s) direto(s),{' '}
+                      {caravanasTransfers.length} repasse(s) Caravanas,{' '}
+                      {supplierSummaries.length} despesa(s) de fornecedores).
+                    </p>
+                    <div className="rounded-xl border border-amber-400/30 bg-amber-500/10 p-3 text-amber-100">
+                      Ao excluir definitivamente, a excursão e <strong>todos</strong> os
+                      passageiros, repasses, despesas e pagamentos vinculados a ela serão
+                      removidos também do Financeiro. Se quiser preservar o histórico,
+                      utilize o cancelamento.
+                    </div>
+                  </div>
+                ) : (
+                  <p className="text-xs text-slate-300 mt-1.5 leading-relaxed">
+                    Tem certeza que deseja excluir definitivamente{' '}
+                    <strong className="text-white">{excursion.name}</strong>? Esta ação
+                    não pode ser desfeita.
+                  </p>
+                )}
+              </div>
+            </div>
+
+            <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setDeleteDialogOpen(false)}
+                className="odyssey-btn-outline w-full sm:w-auto min-h-10 sm:min-h-9 px-4 text-xs"
+              >
+                Voltar
+              </button>
+              {hasExcursionRecords && lifecycleStatus !== 'cancelada' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDeleteDialogOpen(false);
+                    setCancelDialogOpen(true);
+                  }}
+                  className="inline-flex items-center justify-center w-full sm:w-auto rounded-[0.55rem] bg-amber-600 hover:bg-amber-500 border border-amber-400/30 text-white font-medium min-h-10 sm:min-h-9 px-3.5 text-xs transition-colors whitespace-nowrap"
+                >
+                  <Ban className="w-3.5 h-3.5 mr-1.5" />
+                  Cancelar e preservar histórico
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => handleDeleteExcursion(true)}
+                className="odyssey-btn-danger w-full sm:w-auto min-h-10 sm:min-h-9 px-4 text-xs"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                {hasExcursionRecords ? 'Excluir tudo definitivamente' : 'Excluir excursão'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

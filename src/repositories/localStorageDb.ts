@@ -20,6 +20,9 @@ import {
   SupplierPayment,
   TravelPackage,
 } from '../types/domain';
+import { generateId } from '../domain/id';
+
+export { generateId };
 
 export interface OdysseyDatabaseSchema {
   version: number;
@@ -69,6 +72,9 @@ export interface StorageHealthStatus {
     directPassengers: number;
     caravanasTransfers: number;
     supplierExpenses: number;
+    suppliers?: number;
+    agencyInquiries?: number;
+    agencyQuotes?: number;
     agencyOperations?: number;
     travelPackages?: number;
     manualFinanceEntries?: number;
@@ -432,7 +438,21 @@ export class LocalStorageDatabase {
   write(data: OdysseyDatabaseSchema): void {
     const normalized = validateAndNormalizeSchema(data);
     const serialized = JSON.stringify(normalized);
-    this.backend.setItem(this.storageKey, serialized);
+    try {
+      this.backend.setItem(this.storageKey, serialized);
+    } catch (err) {
+      const isQuotaError =
+        err instanceof Error &&
+        (err.name === 'QuotaExceededError' ||
+          err.name === 'NS_ERROR_DOM_QUOTA_REACHED' ||
+          err.message.toLowerCase().includes('quota'));
+      if (isQuotaError) {
+        throw new Error(
+          'Limite de armazenamento local do navegador atingido. Exporte um backup (.json) e remova anexos ou imagens muito grandes.'
+        );
+      }
+      throw err;
+    }
     try {
       this.backend.setItem(this.backupKey, serialized);
     } catch {
@@ -501,6 +521,12 @@ export class LocalStorageDatabase {
           directPassengers: 0,
           caravanasTransfers: 0,
           supplierExpenses: 0,
+          suppliers: 0,
+          agencyInquiries: 0,
+          agencyQuotes: 0,
+          agencyOperations: 0,
+          travelPackages: 0,
+          manualFinanceEntries: 0,
         },
       };
     }
@@ -521,6 +547,9 @@ export class LocalStorageDatabase {
           directPassengers: data.directPassengers.length,
           caravanasTransfers: data.caravanasTransfers.length,
           supplierExpenses: data.supplierExpenses.length,
+          suppliers: (data.suppliers ?? []).length,
+          agencyInquiries: (data.agencyInquiries ?? []).length,
+          agencyQuotes: (data.agencyQuotes ?? []).length,
           agencyOperations: (data.agencyOperations ?? []).length,
           travelPackages: (data.travelPackages ?? []).length,
           manualFinanceEntries: (data.manualFinanceEntries ?? []).length,
@@ -594,6 +623,29 @@ export class LocalStorageDatabase {
     }
   }
 
+  exportDatabaseSnapshot(): OdysseyBackupEnvelope {
+    const data = this.read();
+    return {
+      schema: 'odyssey-tur-backup',
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      data,
+    };
+  }
+
+  importDatabaseSnapshot(snapshot: OdysseyDatabaseSchema | OdysseyBackupEnvelope): OdysseyDatabaseSchema {
+    const candidate =
+      isPlainObject(snapshot) &&
+      snapshot.schema === 'odyssey-tur-backup' &&
+      'data' in snapshot
+        ? snapshot.data
+        : snapshot;
+    const normalized = validateAndNormalizeSchema(candidate);
+    validateReferentialIntegrity(normalized);
+    this.write(normalized);
+    return normalized;
+  }
+
   resetCorruptedDatabase(): void {
     this.backend.removeItem(this.storageKey);
   }
@@ -605,10 +657,3 @@ export class LocalStorageDatabase {
 }
 
 export const defaultDatabase = new LocalStorageDatabase();
-
-export function generateId(prefix: string): string {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-    return `${prefix}_${crypto.randomUUID()}`;
-  }
-  return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
-}

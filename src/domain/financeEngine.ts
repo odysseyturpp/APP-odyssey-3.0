@@ -642,12 +642,13 @@ export function computeConsolidatedFinanceReport(params: {
         }
       }
 
-      // Movimentações de caixa — Passageiros diretos
+      // Movimentações de caixa — Passageiros diretos (apenas passageiros ativos; excluídos não geram receita ativa)
       const paxById = new Map(excPassengers.map((p) => [p.id, p]));
       for (const dpPay of excPays) {
         if (!matchesDate(dpPay.date)) continue;
         const pax = paxById.get(dpPay.passengerId);
-        const paxName = pax?.fullName || 'Passageiro direto';
+        if (!pax || pax.deletedAt) continue;
+        const paxName = pax.fullName || 'Passageiro direto';
         if (!matchesSearch([exc.name, paxName, dpPay.notes])) continue;
         const isRefund = dpPay.type === 'estorno';
         revenues.push({

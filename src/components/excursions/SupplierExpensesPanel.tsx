@@ -24,7 +24,7 @@ import {
 import { defaultExcursionManagementService } from '../../services/excursionManagementService';
 import { formatBRL } from '../../domain/money';
 import { formatDateBR, todayISO } from '../../domain/dates';
-import { generateId } from '../../repositories/localStorageDb';
+import { generateId } from '../../domain/id';
 import {
   ConfirmDialog,
   SupplierExpenseStatusLabel,

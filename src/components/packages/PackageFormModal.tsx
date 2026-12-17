@@ -28,7 +28,7 @@ import {
 } from '../../domain/packageEngine';
 import { formatBRL } from '../../domain/money';
 import { defaultPackageService } from '../../services/packageService';
-import { generateId } from '../../repositories/localStorageDb';
+import { generateId } from '../../domain/id';
 import { MoneyInput } from '../ui/MoneyInput';
 import { useToast } from '../ui/Feedback';
 import { SupplierSelectorField } from '../agency/SupplierSelectorField';

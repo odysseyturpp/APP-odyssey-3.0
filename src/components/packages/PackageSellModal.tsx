@@ -7,7 +7,7 @@ import {
   Client,
 } from '../../types/domain';
 import { TravelPackageOverview, defaultPackageService } from '../../services/packageService';
-import { defaultRepositories } from '../../repositories/localRepositories';
+import { defaultClientService } from '../../services/clientService';
 import { AGENCY_PAYMENT_METHOD_LABELS, AGENCY_STATUSES } from '../../domain/agencyEngine';
 import { todayISO } from '../../domain/dates';
 import { formatBRL } from '../../domain/money';
@@ -82,7 +82,7 @@ export const PackageSellModal: React.FC<PackageSellModalProps> = ({
     setInitialPaymentDate(todayISO());
     setInitialPaymentMethod('pix');
 
-    defaultRepositories.clients.getAll().then(setClients).catch(() => setClients([]));
+    defaultClientService.listAll().then(setClients).catch(() => setClients([]));
   }, [overview]);
 
   if (!overview) return null;

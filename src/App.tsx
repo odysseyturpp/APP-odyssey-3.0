@@ -12,7 +12,7 @@ import { FinancePage } from './pages/FinancePage';
 import { ExcursionWizardModal } from './components/excursions/ExcursionWizardModal';
 import { GoogleMapsAvailabilityContext } from './lib/googleMapsContext';
 import { GMP_QUOTA_EVENT } from './lib/googleMapsQuota';
-import { defaultDatabase } from './repositories/localStorageDb';
+import { defaultStorageService } from './services/storageService';
 
 const GOOGLE_MAPS_API_KEY =
   (import.meta.env.VITE_GOOGLE_MAPS_API_KEY as string | undefined)?.trim() || '';
@@ -57,13 +57,26 @@ export default function App() {
     setRefreshToken((t) => t + 1);
   }, []);
 
+  useEffect(() => {
+    const primaryKey = defaultStorageService.getPrimaryStorageKey();
+    const handleStorageChange = (event: StorageEvent) => {
+      if (event.key === primaryKey || event.key === null) {
+        bumpRefresh();
+      }
+    };
+    window.addEventListener('storage', handleStorageChange);
+    return () => {
+      window.removeEventListener('storage', handleStorageChange);
+    };
+  }, [bumpRefresh]);
+
   const storageHealth = useMemo(() => {
     void refreshToken;
-    return defaultDatabase.inspectHealth();
+    return defaultStorageService.inspectHealth();
   }, [refreshToken]);
 
   const handleDownloadRawCorrupted = () => {
-    const raw = defaultDatabase.getRawPayload() || '';
+    const raw = defaultStorageService.getRawPayload() || '';
     const blob = new Blob([raw], { type: 'text/plain;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -78,7 +91,7 @@ export default function App() {
   const handleRestoreAutoBackup = () => {
     setRecoveryError(null);
     try {
-      defaultDatabase.restoreLastGoodBackup();
+      defaultStorageService.restoreLastGoodBackup();
       setConfirmReset(false);
       bumpRefresh();
     } catch (err) {
@@ -95,7 +108,7 @@ export default function App() {
     setRecoveryError(null);
     try {
       const content = await file.text();
-      defaultDatabase.importBackupJson(content);
+      defaultStorageService.importBackupJson(content);
       setConfirmReset(false);
       bumpRefresh();
     } catch (err) {
@@ -107,7 +120,7 @@ export default function App() {
 
   const handleConfirmResetCorrupted = () => {
     setRecoveryError(null);
-    defaultDatabase.resetCorruptedDatabase();
+    defaultStorageService.resetCorruptedDatabase();
     setConfirmReset(false);
     bumpRefresh();
   };

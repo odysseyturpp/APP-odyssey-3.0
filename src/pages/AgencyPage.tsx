@@ -79,7 +79,7 @@ import {
   LegacySupplierNameCluster,
   SupplierSummaryRow,
 } from '../services/supplierService';
-import { defaultRepositories } from '../repositories/localRepositories';
+import { defaultClientService } from '../services/clientService';
 import {
   AgencyClientPaymentStatusLabel,
   AgencyFunnelStageLabel,
@@ -285,7 +285,7 @@ export const AgencyPage: React.FC<AgencyPageProps> = ({
     let active = true;
     setLoading(true);
     Promise.all([
-      defaultRepositories.clients.getAll(),
+      defaultClientService.listAll(),
       defaultAgencyService.listUnifiedClients(),
       defaultAgencyService.listInquiries(),
       defaultAgencyService.listQuotes(),

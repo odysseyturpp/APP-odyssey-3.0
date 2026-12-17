@@ -48,6 +48,7 @@ import { AgencyService } from '../services/agencyService';
 import { SupplierService } from '../services/supplierService';
 import { PackageService } from '../services/packageService';
 import { FinanceService } from '../services/financeService';
+import { StorageService } from '../services/storageService';
 import { computeTravelPackagePricing } from '../domain/packageEngine';
 import {
   buildAppliedTermsSnapshot,
@@ -5404,6 +5405,449 @@ test('Exclusao de cliente no CRM: verificacao de impacto, preservacao financeira
   assert.equal(financeReport.kpis.totalReceivableCents, 80000);
   assert.equal(financeReport.kpis.totalPayableCents, 120000);
 });
+
+test('Exclusao de passageiro/pagamentos na Excursao zera receitas no Financeiro e Receitas permite adicionar e excluir lancamentos', async () => {
+  const ctx = createTestContext();
+
+  // 1. Criar excursão e dois passageiros diretos com pagamentos
+  const draft = createEmptyExcursionDraft();
+  draft.name = 'Excursão Holambra';
+  draft.departureDate = '2027-08-10';
+  draft.returnDate = '2027-08-10';
+  draft.modality = 'bate_e_volta';
+  draft.primaryDestination = createManualDestination('Holambra', 'SP');
+  draft.pricingConfig.currentSalePriceCents = 25000;
+  const excRes = await ctx.excursionService.saveExcursion(draft);
+  assert.ok(excRes.excursion);
+  const excId = excRes.excursion.id;
+
+  const pax1 = await ctx.managementService.saveDirectPassenger({
+    excursionId: excId,
+    fullName: 'Lucas Excluído Lógico',
+    cpf: '',
+    whatsapp: '18991110001',
+    seatNumber: '1',
+    chargedValueCents: 25000,
+    hasLapChild: false,
+    lapChildName: '',
+    lapChildNotes: '',
+    blockStatus: 'ativo',
+    notes: '',
+    initialPayment: {
+      amountCents: 10000,
+      date: '2027-07-01',
+      method: 'pix',
+      notes: 'Sinal Lucas',
+    },
+  });
+  assert.ok(pax1.passenger);
+
+  const pax2 = await ctx.managementService.saveDirectPassenger({
+    excursionId: excId,
+    fullName: 'Marina Apagar Tudo',
+    cpf: '',
+    whatsapp: '18991110002',
+    seatNumber: '2',
+    chargedValueCents: 25000,
+    hasLapChild: false,
+    lapChildName: '',
+    lapChildNotes: '',
+    blockStatus: 'ativo',
+    notes: '',
+    initialPayment: {
+      amountCents: 25000,
+      date: '2027-07-02',
+      method: 'pix',
+      notes: 'Total Marina',
+    },
+  });
+  assert.ok(pax2.passenger);
+
+  let rep = await ctx.financeService.getConsolidatedReport();
+  assert.equal(rep.revenues.length, 2);
+  assert.equal(rep.kpis.totalReceivedCents, 35000);
+
+  // Exclusão lógica do pax1 deve retirar sua receita do Financeiro -> Receitas
+  const del1 = await ctx.managementService.deleteDirectPassenger(pax1.passenger.id, {
+    confirmWithPayments: true,
+    reason: 'Desistência',
+  });
+  assert.equal(del1.deleted, true);
+  assert.equal(del1.mode, 'logica');
+
+  rep = await ctx.financeService.getConsolidatedReport();
+  assert.equal(rep.revenues.length, 1);
+  assert.equal(rep.kpis.totalReceivedCents, 25000);
+
+  // Exclusão permanente do pax2 com removePayments apaga passageiro e pagamentos
+  const del2 = await ctx.managementService.deleteDirectPassenger(pax2.passenger.id, {
+    removePayments: true,
+  });
+  assert.equal(del2.deleted, true);
+  assert.equal(del2.mode, 'permanente');
+  assert.equal(del2.deletedPaymentsCount, 1);
+  assert.equal(
+    (await ctx.repos.directPassengers.getPaymentsByPassengerId(pax2.passenger.id)).length,
+    0
+  );
+
+  rep = await ctx.financeService.getConsolidatedReport();
+  assert.equal(rep.revenues.length, 0);
+  assert.equal(rep.kpis.totalReceivedCents, 0);
+
+  // 2. Adicionar receita manual e excluir diretamente pelas Receitas do Financeiro (também testar Caravanas e passageiro ativo)
+  const pax3 = await ctx.managementService.saveDirectPassenger({
+    excursionId: excId,
+    fullName: 'Renato Ativo',
+    cpf: '',
+    whatsapp: '18991110003',
+    seatNumber: '3',
+    chargedValueCents: 25000,
+    hasLapChild: false,
+    lapChildName: '',
+    lapChildNotes: '',
+    blockStatus: 'ativo',
+    notes: '',
+    initialPayment: {
+      amountCents: 15000,
+      date: '2027-07-05',
+      method: 'pix',
+      notes: 'Entrada Renato',
+    },
+  });
+  assert.ok(pax3.passenger);
+
+  await ctx.managementService.saveCaravanasTransfer({
+    excursionId: excId,
+    description: 'Repasse Lote Teste',
+    netAmountCents: 50000,
+    receivedDate: '2027-07-06',
+    notes: '',
+  });
+
+  const manRev = await ctx.financeService.saveManualEntry({
+    type: 'receita',
+    category: 'Outras receitas',
+    description: 'Comissão extra recebida',
+    counterpartyName: 'Parceiro X',
+    amountCents: 12000,
+    issueDate: '2027-07-07',
+    dueDate: '2027-07-07',
+    initialSettledCents: 12000,
+    initialSettledDate: '2027-07-07',
+    initialSettledMethod: 'pix',
+  });
+  assert.ok(manRev.entry);
+
+  rep = await ctx.financeService.getConsolidatedReport();
+  assert.equal(rep.revenues.length, 3);
+  assert.equal(rep.kpis.totalReceivedCents, 77000); // 15000 + 50000 + 12000
+
+  // Excluir cada receita individualmente pela tela de Receitas
+  const revPax3 = rep.revenues.find((r) => r.id.startsWith('exc_dpp_'));
+  const revCar = rep.revenues.find((r) => r.id.startsWith('exc_car_'));
+  const revMan = rep.revenues.find((r) => r.id.startsWith('man_rev_'));
+  assert.ok(revPax3 && revCar && revMan);
+
+  assert.equal((await ctx.financeService.deleteRevenueItem(revPax3)).deleted, true);
+  assert.equal((await ctx.financeService.deleteRevenueItem(revCar)).deleted, true);
+  assert.equal((await ctx.financeService.deleteRevenueItem(revMan)).deleted, true);
+
+  rep = await ctx.financeService.getConsolidatedReport();
+  assert.equal(rep.revenues.length, 0);
+  assert.equal(rep.kpis.totalReceivedCents, 0);
+
+  // Saldo pendente de Renato na excursão volta para R$ 250,00
+  const excDetail = await ctx.excursionService.getExcursionDetail(excId);
+  assert.equal(excDetail?.closing.directPendingCents, 25000);
+});
+
+test('Exclusao definitiva forcada de excursao com passageiros, repasses e despesas limpa todos os vinculos e o Financeiro', async () => {
+  const ctx = createTestContext();
+
+  const draft = createEmptyExcursionDraft();
+  draft.name = 'Excursão Campos do Jordão';
+  draft.departureDate = '2027-09-15';
+  draft.returnDate = '2027-09-17';
+  draft.modality = 'pernoite';
+  draft.primaryDestination = createManualDestination('Campos do Jordão', 'SP');
+  draft.pricingConfig.currentSalePriceCents = 45000;
+  const excRes = await ctx.excursionService.saveExcursion(draft);
+  assert.ok(excRes.excursion);
+  const excId = excRes.excursion.id;
+
+  // Passageiro direto com sinal
+  const paxRes = await ctx.managementService.saveDirectPassenger({
+    excursionId: excId,
+    fullName: 'Carlos Eduardo',
+    cpf: '',
+    whatsapp: '18992223344',
+    seatNumber: '5',
+    chargedValueCents: 45000,
+    hasLapChild: false,
+    lapChildName: '',
+    lapChildNotes: '',
+    blockStatus: 'ativo',
+    notes: '',
+    initialPayment: {
+      amountCents: 15000,
+      date: '2027-08-01',
+      method: 'pix',
+      notes: 'Sinal Carlos',
+    },
+  });
+  assert.ok(paxRes.passenger);
+
+  // Repasse Caravanas
+  await ctx.managementService.saveCaravanasTransfer({
+    excursionId: excId,
+    description: 'Repasse Caravanas Lote 1',
+    netAmountCents: 80000,
+    receivedDate: '2027-08-05',
+    notes: '',
+  });
+
+  // Despesa de fornecedor com pagamento parcial
+  const expRes = await ctx.managementService.saveSupplierExpense({
+    excursionId: excId,
+    supplierName: 'Pousada Serra Azul',
+    description: 'Bloqueio de quartos',
+    category: 'Hospedagem',
+    contractedAmountCents: 200000,
+    contractedDate: '2027-08-02',
+    dueDate: '2027-09-10',
+    notes: '',
+  });
+  assert.ok(expRes.expense);
+
+  await ctx.managementService.addSupplierPayment({
+    excursionId: excId,
+    expenseId: expRes.expense.id,
+    amountCents: 50000,
+    paidDate: '2027-08-06',
+    method: 'transferencia',
+    notes: 'Entrada pousada',
+  });
+
+  // 1. Sem force: true, continua exigindo confirmação por integridade e informa contagens
+  const blocked = await ctx.excursionService.deleteExcursion(excId);
+  assert.equal(blocked.deleted, false);
+  assert.equal(blocked.requiresForceConfirmation, true);
+  assert.equal(blocked.counts?.directPassengersCount, 1);
+  assert.equal(blocked.counts?.directPaymentsCount, 1);
+  assert.equal(blocked.counts?.transfersCount, 1);
+  assert.equal(blocked.counts?.expensesCount, 1);
+
+  // 2. Financeiro antes da exclusão reflete os lançamentos
+  let report = await ctx.financeService.getConsolidatedReport();
+  assert.equal(report.revenues.length, 2);
+  assert.equal(report.expenses.length, 1);
+  assert.equal(report.kpis.totalReceivedCents, 95000); // 15000 + 80000
+  assert.equal(report.kpis.totalPaidCents, 50000);
+
+  // 3. Com force: true, exclui excursão e limpa todas as coleções vinculadas + Financeiro
+  const forced = await ctx.excursionService.deleteExcursion(excId, { force: true });
+  assert.equal(forced.deleted, true);
+
+  assert.equal(await ctx.repos.excursions.getById(excId), null);
+  assert.equal((await ctx.repos.directPassengers.getByExcursionId(excId)).length, 0);
+  assert.equal((await ctx.repos.directPassengers.getPaymentsByExcursionId(excId)).length, 0);
+  assert.equal((await ctx.repos.caravanasTransfers.getByExcursionId(excId)).length, 0);
+  assert.equal((await ctx.repos.supplierExpenses.getExpensesByExcursionId(excId)).length, 0);
+  assert.equal((await ctx.repos.supplierExpenses.getPaymentsByExcursionId(excId)).length, 0);
+  assert.equal(ctx.db.inspectHealth().healthy, true);
+
+  report = await ctx.financeService.getConsolidatedReport();
+  assert.equal(report.revenues.length, 0);
+  assert.equal(report.expenses.length, 0);
+  assert.equal(report.kpis.totalReceivedCents, 0);
+  assert.equal(report.kpis.totalPaidCents, 0);
+  assert.equal(report.kpis.totalReceivableCents, 0);
+  assert.equal(report.kpis.totalPayableCents, 0);
+});
+
+test('Estrategia de persistencia local e portabilidade: snapshot integral dos 5 modulos, health counts e protecao contra cota excedida', async () => {
+  const ctx = createTestContext();
+  const storageService = new StorageService(ctx.db);
+
+  // 1. Popular os 5 módulos (Fornecedores, Clientes/Agência, Pacotes, Excursões, Financeiro)
+  const supRes = await ctx.supplierService.saveSupplier({
+    tradeName: 'Operadora Atlântico',
+    categories: ['operadora', 'aereo'],
+    status: 'ativo',
+    notes: '',
+  });
+  assert.ok(supRes.supplier);
+
+  const cliRes = await ctx.clientService.saveClient({
+    fullName: 'Beatriz Nogueira',
+    cpf: '',
+    birthDate: '',
+    phone: '18997776655',
+    whatsapp: '18997776655',
+    email: 'beatriz@odyssey.test',
+    city: 'Presidente Prudente',
+    state: 'SP',
+    notes: '',
+  });
+  assert.ok(cliRes.client);
+
+  const inqRes = await ctx.agencyService.saveInquiry({
+    clientId: cliRes.client.id,
+    clientName: cliRes.client.fullName,
+    clientPhone: cliRes.client.whatsapp,
+    productType: 'pacote',
+    destination: 'Maceió - AL',
+    travelersCount: 2,
+    stage: 'cotacao_enviada',
+    description: '',
+  });
+  assert.ok(inqRes.inquiry);
+
+  const pkgRes = await ctx.packageService.savePackage({
+    title: 'Maceió Verão',
+    category: 'resort_hotel',
+    destination: 'Maceió - AL',
+    durationDays: 5,
+    nightsCount: 4,
+    travelersBaseCount: 2,
+    components: [
+      {
+        id: 'cmp_m1',
+        type: 'hospedagem',
+        title: 'Pacote Operadora',
+        supplierId: supRes.supplier.id,
+        supplierName: supRes.supplier.tradeName,
+        unitCostCents: 300000,
+        quantity: 1,
+        notes: '',
+      },
+    ],
+    additionalCostsCents: 0,
+    taxesFeesCents: 0,
+    pricingMode: 'target_price',
+    desiredMarginPercent: 0,
+    salePriceCents: 360000,
+    status: 'disponivel',
+  });
+  assert.ok(pkgRes.pkg);
+
+  const sellRes = await ctx.packageService.sellPackageToAgency({
+    packageId: pkgRes.pkg.id,
+    clientId: cliRes.client.id,
+    clientName: cliRes.client.fullName,
+    clientPhone: cliRes.client.whatsapp,
+    clientCpf: '',
+    travelersCount: 2,
+    salePriceCents: 360000,
+    supplierCostCents: 300000,
+    supplierId: supRes.supplier.id,
+    supplierName: supRes.supplier.tradeName,
+    status: 'venda_aprovada',
+    initialPaymentAmountCents: 120000,
+    initialPaymentDate: '2027-06-01',
+    initialPaymentMethod: 'pix',
+  });
+  assert.ok(sellRes.operation);
+
+  const excDraft = createEmptyExcursionDraft();
+  excDraft.name = 'Excursão Aparecida';
+  excDraft.departureDate = '2027-10-12';
+  excDraft.returnDate = '2027-10-12';
+  excDraft.modality = 'bate_e_volta';
+  excDraft.primaryDestination = createManualDestination('Aparecida', 'SP');
+  excDraft.pricingConfig.currentSalePriceCents = 22000;
+  const excRes = await ctx.excursionService.saveExcursion(excDraft);
+  assert.ok(excRes.excursion);
+
+  await ctx.managementService.saveDirectPassenger({
+    excursionId: excRes.excursion.id,
+    fullName: 'João Marcos',
+    cpf: '',
+    whatsapp: '18998887766',
+    seatNumber: '1',
+    chargedValueCents: 22000,
+    hasLapChild: false,
+    lapChildName: '',
+    lapChildNotes: '',
+    blockStatus: 'ativo',
+    notes: '',
+    initialPayment: {
+      amountCents: 10000,
+      date: '2027-09-01',
+      method: 'pix',
+      notes: '',
+    },
+  });
+
+  await ctx.financeService.saveManualEntry({
+    type: 'despesa',
+    category: 'Aluguel / Estrutura',
+    description: 'Internet Escritório',
+    counterpartyName: 'Operadora Fibra',
+    amountCents: 18000,
+    issueDate: '2027-06-05',
+    dueDate: '2027-06-10',
+    initialSettledCents: 18000,
+    initialSettledDate: '2027-06-05',
+    initialSettledMethod: 'pix',
+  });
+
+  // 2. Verificar contadores de saúde de todos os módulos
+  const health = storageService.inspectHealth();
+  assert.equal(health.healthy, true);
+  assert.equal(health.counts?.excursions, 1);
+  assert.equal(health.counts?.clients, 1);
+  assert.equal(health.counts?.suppliers, 1);
+  assert.equal(health.counts?.agencyInquiries, 1);
+  assert.equal(health.counts?.agencyOperations, 1);
+  assert.equal(health.counts?.travelPackages, 1);
+  assert.equal(health.counts?.manualFinanceEntries, 1);
+
+  const originalReport = await ctx.financeService.getConsolidatedReport();
+
+  // 3. Exportar JSON e restaurar em outra instância limpa (simulando portabilidade / futura migração)
+  const backupJson = storageService.exportBackupJson();
+  const targetBackend = createMemoryStorageBackend();
+  const targetDb = new LocalStorageDatabase(targetBackend, 'test_odyssey_migrated');
+  const targetRepos = createLocalRepositories(targetDb);
+  const targetStorage = new StorageService(targetDb);
+  const targetFinance = new FinanceService(targetRepos);
+
+  const restored = targetStorage.importBackupJson(backupJson);
+  assert.equal(restored.excursions.length, 1);
+  assert.equal((restored.suppliers ?? []).length, 1);
+  assert.equal((restored.travelPackages ?? []).length, 1);
+  assert.equal((restored.agencyOperations ?? []).length, 1);
+  assert.equal((restored.manualFinanceEntries ?? []).length, 1);
+
+  const restoredReport = await targetFinance.getConsolidatedReport();
+  assert.equal(restoredReport.kpis.totalReceivedCents, originalReport.kpis.totalReceivedCents);
+  assert.equal(restoredReport.kpis.totalPaidCents, originalReport.kpis.totalPaidCents);
+  assert.equal(restoredReport.kpis.totalReceivableCents, originalReport.kpis.totalReceivableCents);
+  assert.equal(restoredReport.kpis.totalPayableCents, originalReport.kpis.totalPayableCents);
+
+  // 4. QuotaExceededError nao sobrescreve dados existentes
+  const snapshotBeforeQuota = targetDb.read();
+  const quotaDb = new LocalStorageDatabase(
+    {
+      getItem: (k) => targetBackend.getItem(k),
+      setItem: () => {
+        const err = new Error('QuotaExceededError');
+        err.name = 'QuotaExceededError';
+        throw err;
+      },
+      removeItem: (k) => targetBackend.removeItem(k),
+    },
+    'test_odyssey_migrated'
+  );
+  assert.throws(() => quotaDb.write(snapshotBeforeQuota), /Limite de armazenamento local/i);
+  assert.equal(targetDb.inspectHealth().healthy, true);
+  assert.equal(targetDb.read().excursions.length, 1);
+});
+
+
+
 
 
 

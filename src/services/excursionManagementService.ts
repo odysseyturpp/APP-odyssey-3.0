@@ -66,6 +66,7 @@ export interface DeleteDirectPassengerResult {
   paymentsCount?: number;
   netReceivedCents?: number;
   preservedPaymentsCount?: number;
+  deletedPaymentsCount?: number;
   error?: string;
 }
 
@@ -317,7 +318,11 @@ export class ExcursionManagementService {
 
   async deleteDirectPassenger(
     passengerId: string,
-    options?: { confirmWithPayments?: boolean; reason?: string }
+    options?: {
+      confirmWithPayments?: boolean;
+      removePayments?: boolean;
+      reason?: string;
+    }
   ): Promise<DeleteDirectPassengerResult> {
     const passenger = await this.repos.directPassengers.getById(passengerId);
     if (!passenger || passenger.deletedAt) {
@@ -329,13 +334,24 @@ export class ExcursionManagementService {
     );
     if (payments.length > 0) {
       const summary = computeDirectPassengerSummary(passenger, payments);
-      if (!options?.confirmWithPayments) {
+      if (!options?.confirmWithPayments && !options?.removePayments) {
         return {
           deleted: false,
           requiresPaymentConfirmation: true,
           paymentsCount: payments.length,
           netReceivedCents: summary.netReceivedCents,
-          error: `Este passageiro possui ${payments.length} registro(s) financeiro(s) vinculado(s) (${formatBRL(summary.netReceivedCents)} líquido). Confirme especificamente para excluir preservando o histórico.`,
+          error: `Este passageiro possui ${payments.length} registro(s) financeiro(s) vinculado(s) (${formatBRL(summary.netReceivedCents)} líquido). Confirme especificamente para excluir.`,
+        };
+      }
+
+      if (options?.removePayments) {
+        await this.repos.directPassengers.deletePaymentsByPassengerId(passengerId);
+        await this.repos.directPassengers.deletePassenger(passengerId);
+        return {
+          deleted: true,
+          mode: 'permanente',
+          deletedPaymentsCount: payments.length,
+          netReceivedCents: summary.netReceivedCents,
         };
       }
 
@@ -359,7 +375,19 @@ export class ExcursionManagementService {
     }
 
     await this.repos.directPassengers.deletePassenger(passengerId);
-    return { deleted: true, mode: 'permanente' };
+    return { deleted: true, mode: 'permanente', deletedPaymentsCount: 0 };
+  }
+
+  async deleteDirectPassengerPayment(
+    paymentId: string
+  ): Promise<{ deleted: boolean; error?: string }> {
+    const all = await this.repos.directPassengers.getAllPayments();
+    const target = all.find((p) => p.id === paymentId);
+    if (!target) {
+      return { deleted: false, error: 'Pagamento do passageiro não encontrado.' };
+    }
+    await this.repos.directPassengers.deletePayment(paymentId);
+    return { deleted: true };
   }
 
   /* ========================================================================

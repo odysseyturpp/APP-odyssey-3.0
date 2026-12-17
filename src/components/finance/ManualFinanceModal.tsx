@@ -13,7 +13,7 @@ import {
 } from '../../domain/financeEngine';
 import { addDaysToISO } from '../../domain/closingEngine';
 import { todayISO } from '../../domain/dates';
-import { generateId } from '../../repositories/localStorageDb';
+import { generateId } from '../../domain/id';
 import { defaultFinanceService } from '../../services/financeService';
 import { MoneyInput } from '../ui/MoneyInput';
 import { useToast } from '../ui/Feedback';
@@ -89,7 +89,7 @@ export const ManualFinanceModal: React.FC<ManualFinanceModalProps> = ({
       setInstallments([]);
       setInstallmentCountInput(2);
       setNotes('');
-      setRegisterInitialSettlement(false);
+      setRegisterInitialSettlement(defaultType === 'receita');
       setInitialSettledCents(0);
       setInitialSettledDate(todayISO());
       setInitialSettledMethod('pix');

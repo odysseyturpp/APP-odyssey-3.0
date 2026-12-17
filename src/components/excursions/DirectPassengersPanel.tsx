@@ -8,6 +8,7 @@ import {
   Plus,
   RotateCcw,
   Search,
+  ShieldCheck,
   Trash2,
   Unlock,
   Users,
@@ -117,6 +118,8 @@ export const DirectPassengersPanel: React.FC<DirectPassengersPanelProps> = ({
     paymentsCount: number;
     netReceivedCents: number;
   } | null>(null);
+  const [deletePassengerMode, setDeletePassengerMode] = useState<'logica' | 'apagar_pagamentos'>('logica');
+  const [deletePassengerReason, setDeletePassengerReason] = useState('');
 
   const paymentTargetSummary = useMemo(
     () =>
@@ -312,6 +315,8 @@ export const DirectPassengersPanel: React.FC<DirectPassengersPanelProps> = ({
   };
 
   const openDeleteConfirmation = (summary: DirectPassengerSummary) => {
+    setDeletePassengerMode('logica');
+    setDeletePassengerReason('');
     setConfirmDeletePassenger({
       id: summary.passenger.id,
       name: summary.passenger.fullName,
@@ -321,14 +326,18 @@ export const DirectPassengersPanel: React.FC<DirectPassengersPanelProps> = ({
     });
   };
 
-  const handleConfirmDeletePassenger = async (reason?: string) => {
+  const handleConfirmDeletePassenger = async () => {
     if (!confirmDeletePassenger) return;
     const target = confirmDeletePassenger;
+    const modeChoice = deletePassengerMode;
+    const reasonText = deletePassengerReason.trim();
     setConfirmDeletePassenger(null);
     const res = await defaultExcursionManagementService.deleteDirectPassenger(
       target.id,
       target.paymentsCount > 0
-        ? { confirmWithPayments: true, reason }
+        ? modeChoice === 'apagar_pagamentos'
+          ? { removePayments: true, reason: reasonText }
+          : { confirmWithPayments: true, reason: reasonText }
         : undefined
     );
     if (!res.deleted) {
@@ -346,11 +355,13 @@ export const DirectPassengersPanel: React.FC<DirectPassengersPanelProps> = ({
     showToast(
       'success',
       res.mode === 'logica'
-        ? 'Passageiro excluído com histórico preservado'
-        : 'Passageiro excluído',
+        ? 'Passageiro excluído com auditoria preservada'
+        : 'Passageiro e pagamentos excluídos',
       res.mode === 'logica'
-        ? `${target.name} foi removido da lista ativa e ${res.preservedPaymentsCount} lançamento(s) financeiro(s) foram preservados.`
-        : `${target.name} foi removido desta excursão.`
+        ? `${target.name} foi removido da lista ativa e das receitas.`
+        : res.deletedPaymentsCount && res.deletedPaymentsCount > 0
+          ? `${target.name} e ${res.deletedPaymentsCount} pagamento(s) foram removidos definitivamente.`
+          : `${target.name} foi removido desta excursão.`
     );
     if (paymentModalPassengerId === target.id) {
       setPaymentModalPassengerId(null);
@@ -1621,33 +1632,123 @@ export const DirectPassengersPanel: React.FC<DirectPassengersPanelProps> = ({
         onCancel={() => setConfirmBlockAction(null)}
       />
 
-      <ConfirmDialog
-        open={Boolean(confirmDeletePassenger)}
-        title={
-          confirmDeletePassenger && confirmDeletePassenger.paymentsCount > 0
-            ? `Excluir ${confirmDeletePassenger.name} com histórico financeiro?`
-            : `Excluir passageiro ${confirmDeletePassenger?.name}?`
-        }
-        description={
-          confirmDeletePassenger && confirmDeletePassenger.paymentsCount > 0
-            ? `${confirmDeletePassenger.name} (Poltrona #${confirmDeletePassenger.seatNumber || '—'}) possui ${confirmDeletePassenger.paymentsCount} lançamento(s) registrado(s) totalizando ${formatBRL(confirmDeletePassenger.netReceivedCents)} líquido pago. Ao confirmar, o passageiro será removido da lista ativa e dos indicadores da excursão por exclusão lógica, mantendo o histórico financeiro preservado para auditoria.`
-            : `O passageiro ${confirmDeletePassenger?.name} (Poltrona #${confirmDeletePassenger?.seatNumber || '—'}) não possui pagamentos vinculados e será excluído desta excursão.`
-        }
-        confirmLabel={
-          confirmDeletePassenger && confirmDeletePassenger.paymentsCount > 0
-            ? 'Confirmar exclusão preservando histórico'
-            : 'Excluir passageiro'
-        }
-        reasonFieldLabel={
-          confirmDeletePassenger && confirmDeletePassenger.paymentsCount > 0
-            ? 'Motivo da exclusão (opcional para registro histórico)'
-            : undefined
-        }
-        reasonRequired={false}
-        variant="danger"
-        onConfirm={handleConfirmDeletePassenger}
-        onCancel={() => setConfirmDeletePassenger(null)}
-      />
+      {confirmDeletePassenger && (
+        <div
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/75 backdrop-blur-sm p-3 sm:p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Confirmar exclusão de passageiro"
+        >
+          <div className="glass-modal rounded-2xl max-w-md w-full max-h-[90dvh] overflow-y-auto p-5 sm:p-6 space-y-4">
+            <div className="flex items-start gap-3">
+              <div className="p-2 rounded-lg shrink-0 border bg-red-500/15 text-red-400 border-red-400/25">
+                <Trash2 className="w-5 h-5" />
+              </div>
+              <div className="flex-1 min-w-0">
+                <h3 className="font-display text-base font-semibold text-white">
+                  {confirmDeletePassenger.paymentsCount > 0
+                    ? `Excluir ${confirmDeletePassenger.name} com pagamentos?`
+                    : `Excluir passageiro ${confirmDeletePassenger.name}?`}
+                </h3>
+                <p className="text-xs text-slate-300 mt-1.5 leading-relaxed">
+                  {confirmDeletePassenger.paymentsCount > 0
+                    ? `${confirmDeletePassenger.name} (Poltrona #${confirmDeletePassenger.seatNumber || '—'}) possui ${confirmDeletePassenger.paymentsCount} lançamento(s) totalizando ${formatBRL(confirmDeletePassenger.netReceivedCents)} líquido pago. Escolha como deseja proceder:`
+                    : `O passageiro ${confirmDeletePassenger.name} (Poltrona #${confirmDeletePassenger.seatNumber || '—'}) não possui pagamentos vinculados e será excluído desta excursão.`}
+                </p>
+              </div>
+            </div>
+
+            {confirmDeletePassenger.paymentsCount > 0 && (
+              <div className="space-y-2.5">
+                <label
+                  className={`flex items-start gap-2.5 rounded-xl border p-3 cursor-pointer transition-colors ${
+                    deletePassengerMode === 'apagar_pagamentos'
+                      ? 'border-red-400/55 bg-red-500/10'
+                      : 'border-white/10 bg-white/[0.02] hover:bg-white/[0.04]'
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name="delete-direct-pax-mode"
+                    checked={deletePassengerMode === 'apagar_pagamentos'}
+                    onChange={() => setDeletePassengerMode('apagar_pagamentos')}
+                    className="mt-1 accent-red-400"
+                  />
+                  <div className="text-xs space-y-0.5">
+                    <div className="font-semibold text-red-200 flex items-center gap-1.5">
+                      <Trash2 className="w-3.5 h-3.5 text-red-400 shrink-0" />
+                      Excluir passageiro e apagar todos os pagamentos
+                    </div>
+                    <p className="text-red-200/80 leading-relaxed">
+                      Remove definitivamente o passageiro, seus pagamentos e qualquer receita vinculada.
+                    </p>
+                  </div>
+                </label>
+
+                <label
+                  className={`flex items-start gap-2.5 rounded-xl border p-3 cursor-pointer transition-colors ${
+                    deletePassengerMode === 'logica'
+                      ? 'border-sky-400/50 bg-sky-500/10'
+                      : 'border-white/10 bg-white/[0.02] hover:bg-white/[0.04]'
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name="delete-direct-pax-mode"
+                    checked={deletePassengerMode === 'logica'}
+                    onChange={() => setDeletePassengerMode('logica')}
+                    className="mt-1 accent-sky-400"
+                  />
+                  <div className="text-xs space-y-0.5">
+                    <div className="font-semibold text-white flex items-center gap-1.5">
+                      <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                      Remover da lista e preservar log interno de auditoria
+                    </div>
+                    <p className="text-slate-300 leading-relaxed">
+                      Retira o passageiro da excursão e das receitas ativas, mantendo o registro apenas para auditoria interna.
+                    </p>
+                  </div>
+                </label>
+
+                {deletePassengerMode === 'logica' && (
+                  <div>
+                    <label className="block text-xs font-medium text-slate-300 mb-1">
+                      Motivo da exclusão (opcional para registro histórico)
+                    </label>
+                    <textarea
+                      value={deletePassengerReason}
+                      onChange={(e) => setDeletePassengerReason(e.target.value)}
+                      rows={2}
+                      className="odyssey-textarea"
+                      placeholder="Descreva brevemente o motivo..."
+                    />
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setConfirmDeletePassenger(null)}
+                className="odyssey-btn-outline w-full sm:w-auto min-h-10 sm:min-h-9 px-4 text-xs"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmDeletePassenger}
+                className="odyssey-btn-danger w-full sm:w-auto min-h-10 sm:min-h-9 px-4 text-xs"
+              >
+                {confirmDeletePassenger.paymentsCount > 0 &&
+                deletePassengerMode === 'apagar_pagamentos'
+                  ? 'Excluir passageiro e pagamentos'
+                  : 'Confirmar exclusão'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

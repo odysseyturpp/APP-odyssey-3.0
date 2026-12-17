@@ -27,7 +27,7 @@ import {
 import { defaultPackageService, TravelPackageOverview } from '../../services/packageService';
 import { defaultSupplierService } from '../../services/supplierService';
 import { defaultExcursionManagementService } from '../../services/excursionManagementService';
-import { defaultDatabase } from '../../repositories/localStorageDb';
+import { defaultStorageService } from '../../services/storageService';
 import { formatDateBR } from '../../domain/dates';
 import { ExcursionStatusLabel, useToast } from '../ui/Feedback';
 
@@ -145,7 +145,7 @@ export const AppShell: React.FC<AppShellProps> = ({
 
   const healthCounts = useMemo(() => {
     void refreshToken;
-    return defaultDatabase.inspectHealth().counts;
+    return defaultStorageService.inspectHealth().counts;
   }, [refreshToken, settingsOpen]);
 
   useEffect(() => {
@@ -210,7 +210,7 @@ export const AppShell: React.FC<AppShellProps> = ({
 
   const handleExportBackup = () => {
     try {
-      const json = defaultDatabase.exportBackupJson();
+      const json = defaultStorageService.exportBackupJson();
       const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -236,7 +236,7 @@ export const AppShell: React.FC<AppShellProps> = ({
     if (!file) return;
     try {
       const text = await file.text();
-      const restored = defaultDatabase.importBackupJson(text);
+      const restored = defaultStorageService.importBackupJson(text);
       onDataChanged?.();
       showToast(
         'success',
@@ -735,7 +735,7 @@ export const AppShell: React.FC<AppShellProps> = ({
                   Configurações e Backup Local
                 </h2>
                 <p className="text-xs text-slate-400 mt-0.5">
-                  Os dados ficam armazenados localmente neste navegador. Exporte backups .json regularmente.
+                  Armazenamento local neste navegador (sem sincronização automática entre computadores). Exporte backups .json regularmente.
                 </p>
               </div>
               <button
@@ -754,7 +754,7 @@ export const AppShell: React.FC<AppShellProps> = ({
                   Resumo do armazenamento local
                 </div>
                 {healthCounts && (
-                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-[11px]">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
                     <div className="rounded-lg bg-white/[0.03] px-3 py-2 border border-white/5">
                       <span className="text-slate-400 block">Excursões</span>
                       <strong className="text-white font-mono">{healthCounts.excursions}</strong>
@@ -764,9 +764,21 @@ export const AppShell: React.FC<AppShellProps> = ({
                       <strong className="text-white font-mono">{healthCounts.clients}</strong>
                     </div>
                     <div className="rounded-lg bg-white/[0.03] px-3 py-2 border border-white/5">
+                      <span className="text-slate-400 block">Fornecedores</span>
+                      <strong className="text-white font-mono">
+                        {healthCounts.suppliers ?? 0}
+                      </strong>
+                    </div>
+                    <div className="rounded-lg bg-white/[0.03] px-3 py-2 border border-white/5">
                       <span className="text-slate-400 block">Operações Agência</span>
                       <strong className="text-white font-mono">
                         {healthCounts.agencyOperations ?? 0}
+                      </strong>
+                    </div>
+                    <div className="rounded-lg bg-white/[0.03] px-3 py-2 border border-white/5">
+                      <span className="text-slate-400 block">Atend./Cotações</span>
+                      <strong className="text-white font-mono">
+                        {(healthCounts.agencyInquiries ?? 0) + (healthCounts.agencyQuotes ?? 0)}
                       </strong>
                     </div>
                     <div className="rounded-lg bg-white/[0.03] px-3 py-2 border border-white/5">

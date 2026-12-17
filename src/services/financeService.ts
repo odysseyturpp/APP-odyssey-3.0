@@ -19,6 +19,7 @@ import {
   ConsolidatedFinanceReport,
   ConsolidatedPayableItem,
   ConsolidatedReceivableItem,
+  ConsolidatedRevenueItem,
   FinanceOriginFilter,
 } from '../domain/financeEngine';
 import { AgencyService } from './agencyService';
@@ -418,6 +419,53 @@ export class FinanceService {
       notes: notes.trim() || 'Pagamento registrado pelo Financeiro',
     });
     return res.error ? { ok: false, error: res.error } : { ok: true };
+  }
+
+  /**
+   * Exclui uma receita listada no Financeiro Central diretamente no seu registro canônico de origem
+   * (pagamento de cliente na Agência, pagamento de passageiro direto, repasse Caravanas ou receita manual).
+   */
+  async deleteRevenueItem(
+    rev: ConsolidatedRevenueItem
+  ): Promise<{ deleted: boolean; error?: string }> {
+    if (rev.id.startsWith('ag_cp_')) {
+      const paymentId = rev.id.slice('ag_cp_'.length);
+      return this.agencyService.deleteClientPayment(paymentId);
+    }
+
+    if (rev.id.startsWith('exc_dpp_')) {
+      const paymentId = rev.id.slice('exc_dpp_'.length);
+      return this.excursionMgmtService.deleteDirectPassengerPayment(paymentId);
+    }
+
+    if (rev.id.startsWith('exc_car_')) {
+      const transferId = rev.id.slice('exc_car_'.length);
+      return this.excursionMgmtService.deleteCaravanasTransfer(transferId);
+    }
+
+    if (rev.id.startsWith('man_rev_')) {
+      const paymentId = rev.id.slice('man_rev_'.length);
+      const entryId = rev.sourceRef.recordId;
+      const run = async (repos: RepositoryContainer) => {
+        const entryPayments = await repos.finance.getPaymentsByEntryId(entryId);
+        const exists = entryPayments.some((p) => p.id === paymentId);
+        if (!exists) {
+          return { deleted: false, error: 'Recebimento manual não encontrado.' };
+        }
+        await repos.finance.deletePayment(paymentId);
+        const remaining = entryPayments.filter((p) => p.id !== paymentId);
+        if (remaining.length === 0) {
+          await repos.finance.deleteEntry(entryId);
+        }
+        return { deleted: true };
+      };
+      if (this.repos.runAtomic) {
+        return this.repos.runAtomic(run);
+      }
+      return run(this.repos);
+    }
+
+    return { deleted: false, error: 'Tipo de receita não identificado para exclusão.' };
   }
 }
 

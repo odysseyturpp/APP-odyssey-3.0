@@ -20,6 +20,7 @@ import {
 import { ManualFinanceEntry, ManualFinanceEntryType } from '../types/domain';
 import {
   ConsolidatedFinanceReport,
+  ConsolidatedRevenueItem,
   FinanceOriginFilter,
   MANUAL_PAYMENT_METHOD_LABELS,
 } from '../domain/financeEngine';
@@ -84,6 +85,8 @@ export const FinancePage: React.FC<FinancePageProps> = ({
 
   const [settlementTarget, setSettlementTarget] = useState<SettlementTarget | null>(null);
   const [cancelManualId, setCancelManualId] = useState<string | null>(null);
+  const [deleteRevenueTarget, setDeleteRevenueTarget] =
+    useState<ConsolidatedRevenueItem | null>(null);
 
   const lastCreateSignalRef = useRef(createSignal);
   useEffect(() => {
@@ -155,6 +158,23 @@ export const FinancePage: React.FC<FinancePageProps> = ({
       return;
     }
     showToast('warning', 'Lançamento cancelado', 'Histórico de caixa preservado.');
+    onDataChanged();
+  };
+
+  const handleConfirmDeleteRevenue = async () => {
+    if (!deleteRevenueTarget) return;
+    const target = deleteRevenueTarget;
+    setDeleteRevenueTarget(null);
+    const res = await defaultFinanceService.deleteRevenueItem(target);
+    if (!res.deleted) {
+      showToast('error', 'Não foi possível excluir a receita', res.error);
+      return;
+    }
+    showToast(
+      'success',
+      'Receita excluída',
+      `${target.description} (${formatBRL(target.netCashCents)}) removida.`
+    );
     onDataChanged();
   };
 
@@ -507,7 +527,7 @@ export const FinancePage: React.FC<FinancePageProps> = ({
           {/* RECEITAS */}
           {subView === 'revenues' && (
             <section className="content-band space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h2 className="text-sm font-semibold text-white">
                     Receitas e entradas de caixa ({report.revenues.length})
@@ -516,9 +536,25 @@ export const FinancePage: React.FC<FinancePageProps> = ({
                     Pagamentos recebidos de clientes da Agência, vendas de pacotes, passageiros diretos, repasses Caravanas e receitas manuais.
                   </p>
                 </div>
-                <strong className="font-mono text-sm text-emerald-400 tabular-nums">
-                  Líquido: {formatBRL(report.kpis.totalReceivedCents)}
-                </strong>
+                <div className="flex flex-wrap items-center gap-3">
+                  <strong className="font-mono text-sm text-emerald-400 tabular-nums">
+                    Líquido: {formatBRL(report.kpis.totalReceivedCents)}
+                  </strong>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setManualModal({
+                        open: true,
+                        defaultType: 'receita',
+                        editingEntry: null,
+                      })
+                    }
+                    className="odyssey-btn-primary h-8 px-3 text-xs"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    Adicionar receita
+                  </button>
+                </div>
               </div>
 
               {report.revenues.length === 0 ? (
@@ -528,6 +564,20 @@ export const FinancePage: React.FC<FinancePageProps> = ({
                   <p>
                     Recebimentos de vendas da Agência, Excursões ou receitas manuais aparecerão aqui automaticamente.
                   </p>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setManualModal({
+                        open: true,
+                        defaultType: 'receita',
+                        editingEntry: null,
+                      })
+                    }
+                    className="odyssey-btn-primary h-9 px-4 text-xs mt-2"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    Adicionar receita
+                  </button>
                 </div>
               ) : (
                 <>
@@ -541,7 +591,7 @@ export const FinancePage: React.FC<FinancePageProps> = ({
                           <th>Cliente / Origem</th>
                           <th>Forma</th>
                           <th className="text-right">Valor</th>
-                          <th className="text-right">Acesso</th>
+                          <th className="text-right">Ações</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -572,19 +622,32 @@ export const FinancePage: React.FC<FinancePageProps> = ({
                               {rev.isRefund ? 'Estorno ' : ''}
                               {formatBRL(rev.netCashCents)}
                             </td>
-                            <td className="text-right">
-                              {rev.origin !== 'manual' ? (
+                            <td className="text-right whitespace-nowrap">
+                              <div className="inline-flex items-center justify-end gap-1.5">
+                                {rev.origin !== 'manual' ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleOpenSource(rev.sourceRef)}
+                                    className="text-xs text-sky-300 hover:underline inline-flex items-center gap-1 mr-1"
+                                  >
+                                    Abrir
+                                    <ExternalLink className="w-3 h-3" />
+                                  </button>
+                                ) : (
+                                  <span className="text-[11px] text-slate-500 mr-1">
+                                    Manual
+                                  </span>
+                                )}
                                 <button
                                   type="button"
-                                  onClick={() => handleOpenSource(rev.sourceRef)}
-                                  className="text-xs text-sky-300 hover:underline inline-flex items-center gap-1"
+                                  onClick={() => setDeleteRevenueTarget(rev)}
+                                  title="Excluir receita"
+                                  aria-label={`Excluir receita ${rev.description}`}
+                                  className="h-7 w-7 rounded-lg border border-red-400/25 bg-red-500/10 hover:bg-red-500/20 inline-flex items-center justify-center text-red-300"
                                 >
-                                  Abrir
-                                  <ExternalLink className="w-3 h-3" />
+                                  <Trash2 className="w-3.5 h-3.5" />
                                 </button>
-                              ) : (
-                                <span className="text-[11px] text-slate-500">Manual</span>
-                              )}
+                              </div>
                             </td>
                           </tr>
                         ))}
@@ -594,7 +657,7 @@ export const FinancePage: React.FC<FinancePageProps> = ({
 
                   <div className="occupancy-mobile-list">
                     {report.revenues.map((rev) => (
-                      <div key={rev.id} className="occupancy-mobile-card">
+                      <div key={rev.id} className="occupancy-mobile-card space-y-2">
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0">
                             <span className="text-xs font-semibold text-white block truncate">
@@ -612,6 +675,26 @@ export const FinancePage: React.FC<FinancePageProps> = ({
                           >
                             {formatBRL(rev.netCashCents)}
                           </strong>
+                        </div>
+                        <div className="flex items-center justify-end gap-2 pt-1.5 border-t border-white/10">
+                          {rev.origin !== 'manual' && (
+                            <button
+                              type="button"
+                              onClick={() => handleOpenSource(rev.sourceRef)}
+                              className="odyssey-btn-outline h-8 px-2.5 text-[11px]"
+                            >
+                              <ExternalLink className="w-3 h-3" />
+                              Abrir origem
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => setDeleteRevenueTarget(rev)}
+                            className="odyssey-btn-outline h-8 px-2.5 text-[11px] text-red-300 border-red-400/25 hover:bg-red-500/15"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                            Excluir
+                          </button>
                         </div>
                       </div>
                     ))}
@@ -1066,6 +1149,26 @@ export const FinancePage: React.FC<FinancePageProps> = ({
         reasonFieldLabel="Motivo do cancelamento"
         onConfirm={handleConfirmCancelManual}
         onCancel={() => setCancelManualId(null)}
+      />
+
+      <ConfirmDialog
+        open={Boolean(deleteRevenueTarget)}
+        title="Excluir receita do Financeiro?"
+        description={
+          deleteRevenueTarget
+            ? `${deleteRevenueTarget.description} (${formatBRL(deleteRevenueTarget.netCashCents)} · ${deleteRevenueTarget.originLabel}). ${
+                deleteRevenueTarget.origin === 'manual'
+                  ? 'O lançamento de receita manual será removido do caixa.'
+                  : deleteRevenueTarget.id.startsWith('exc_car_')
+                    ? 'O repasse da Caravanas será removido da excursão e do Financeiro.'
+                    : 'Este recebimento será removido do cadastro de origem e o saldo pendente será recalculado automaticamente.'
+              }`
+            : ''
+        }
+        confirmLabel="Excluir receita"
+        variant="danger"
+        onConfirm={handleConfirmDeleteRevenue}
+        onCancel={() => setDeleteRevenueTarget(null)}
       />
     </div>
   );

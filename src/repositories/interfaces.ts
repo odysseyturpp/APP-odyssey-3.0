@@ -26,6 +26,7 @@ export interface IExcursionRepository {
   getById(id: string): Promise<Excursion | null>;
   save(excursion: Excursion): Promise<Excursion>;
   delete(id: string): Promise<void>;
+  deleteCascade?(id: string): Promise<void>;
 }
 
 export interface ICostRepository {
@@ -77,6 +78,8 @@ export interface IDirectPassengerRepository {
   getPaymentsByExcursionId(excursionId: string): Promise<DirectPassengerPayment[]>;
   getPaymentsByPassengerId(passengerId: string): Promise<DirectPassengerPayment[]>;
   appendPayment(payment: DirectPassengerPayment): Promise<DirectPassengerPayment>;
+  deletePayment(id: string): Promise<void>;
+  deletePaymentsByPassengerId(passengerId: string): Promise<void>;
 }
 
 export interface ICaravanasTransferRepository {
@@ -123,6 +126,7 @@ export interface IAgencyRepository {
   getAllClientPayments(): Promise<AgencyClientPayment[]>;
   getClientPaymentsByOperationId(operationId: string): Promise<AgencyClientPayment[]>;
   appendClientPayment(payment: AgencyClientPayment): Promise<AgencyClientPayment>;
+  deleteClientPayment(id: string): Promise<void>;
 
   getAllSupplierPayments(): Promise<AgencySupplierPayment[]>;
   getSupplierPaymentsByOperationId(operationId: string): Promise<AgencySupplierPayment[]>;
